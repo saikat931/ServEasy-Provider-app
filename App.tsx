@@ -354,6 +354,7 @@ function ProviderAppContent() {
   const [formCompanyName, setFormCompanyName] = useState('');
   const [providerRole, setProviderRole] = useState<'owner' | 'staff'>('owner');
   const [companyBadge, setCompanyBadge] = useState<'company' | 'shop'>('company');
+  const [assignedServiceIds, setAssignedServiceIds] = useState<number[]>([]);
   const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formAddress, setFormAddress] = useState('');
@@ -757,6 +758,7 @@ function ProviderAppContent() {
         setFormCompanyName(fetchedProfile.company_name || '');
         setProviderRole((fetchedProfile.badge as 'owner' | 'staff') || 'owner');
         setCompanyBadge((fetchedProfile.company_badge as 'company' | 'shop') || 'company');
+        setAssignedServiceIds(fetchedProfile.assigned_service_ids || []);
         setFormEmail(fetchedProfile.email || '');
         setFormPhone(fetchedProfile.phone || '');
         setFormAltPhone(fetchedProfile.alt_phone_number || '');
@@ -843,6 +845,10 @@ function ProviderAppContent() {
             toastType = 'success';
 
             // Continuous ringtone and phone vibration alert (NO gray modal overlay)
+            // Strictly Owner Only: Staff members CANNOT receive incoming booking requests or ringtones.
+            if (providerRole === 'staff') {
+              return;
+            }
             const bId = Number(latestEvent.booking_id || latestEvent.payload?.booking_id);
             if (bId && !handledBookingIdsRef.current.has(bId)) {
               handledBookingIdsRef.current.add(bId);
@@ -1018,7 +1024,7 @@ function ProviderAppContent() {
   const totalBookings = profileData?.stats?.total_bookings ?? serverStats?.total_bookings ?? serverStats?.orders ?? bookings.length;
   const completedBookings = bookings.filter((b) => b.status === 'completed');
   const totalRevenue = profileData?.stats?.total_sales ?? serverStats?.total_sales ?? (serverStats?.sales ? parseFloat(String(serverStats.sales).replace(/[^0-9.]/g, '')) : completedBookings.reduce((sum, b) => sum + (Number(b.price) || 0), 0));
-  const pendingCount = bookings.filter((b) => b.status === 'pending').length;
+  const pendingCount = providerRole === 'staff' ? 0 : bookings.filter((b) => b.status === 'pending').length;
 
   // Real-time Today's Earnings and Weekly Goal calculated from bookings
   const todayEarnings = useMemo(() => {
@@ -2717,19 +2723,32 @@ function ProviderAppContent() {
 
   // ─── SECTION 2: BOOKINGS MANAGER TAB ─────────────────────────────────────────
   const renderBookingsManager = () => {
-    const filteredBookings = bookings.filter((b) => {
+    const isStaff = providerRole === 'staff';
+    const accessibleBookings = bookings.filter((b) => {
+      if (isStaff) {
+        // Staff CANNOT get pending booking requests
+        if (b.status === 'pending') return false;
+        // Staff only sees bookings for their assigned services
+        if (assignedServiceIds.length > 0 && b.service_id && !assignedServiceIds.includes(Number(b.service_id))) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const filteredBookings = accessibleBookings.filter((b) => {
       if (bookingFilter === 'all') return true;
       if (bookingFilter === 'cancelled') return b.status === 'cancelled' || b.status === 'rejected';
       return b.status === bookingFilter;
     });
 
     const filterChips: Array<{ key: typeof bookingFilter; label: string; count: number }> = [
-      { key: 'all', label: 'All', count: bookings.length },
-      { key: 'pending', label: 'Pending', count: bookings.filter((b) => b.status === 'pending').length },
-      { key: 'accepted', label: 'Accepted', count: bookings.filter((b) => b.status === 'accepted').length },
-      { key: 'in_progress', label: 'In Progress', count: bookings.filter((b) => b.status === 'in_progress').length },
-      { key: 'completed', label: 'Completed', count: bookings.filter((b) => b.status === 'completed').length },
-      { key: 'cancelled', label: 'Closed/Rejected', count: bookings.filter((b) => b.status === 'cancelled' || b.status === 'rejected').length },
+      { key: 'all', label: 'All', count: accessibleBookings.length },
+      ...(isStaff ? [] : [{ key: 'pending' as typeof bookingFilter, label: 'Pending', count: accessibleBookings.filter((b) => b.status === 'pending').length }]),
+      { key: 'accepted', label: 'Accepted', count: accessibleBookings.filter((b) => b.status === 'accepted').length },
+      { key: 'in_progress', label: 'In Progress', count: accessibleBookings.filter((b) => b.status === 'in_progress').length },
+      { key: 'completed', label: 'Completed', count: accessibleBookings.filter((b) => b.status === 'completed').length },
+      { key: 'cancelled', label: 'Closed/Rejected', count: accessibleBookings.filter((b) => b.status === 'cancelled' || b.status === 'rejected').length },
     ];
 
     return (
@@ -5662,15 +5681,19 @@ function ProviderAppContent() {
                   <View style={styles.fullWidthSection}>
                     <View style={[styles.sectionHeaderRow, isMobile && styles.sectionHeaderRowMobile]}>
                       <Text style={[styles.sectionSubtitle, isMobile && styles.sectionSubtitleMobile, { color: activeTheme.textSecondary }]}>
-                        Add, update and configure your offered services.
+                        {providerRole === 'staff'
+                          ? 'Services assigned to you by your Company/Shop Owner.'
+                          : 'Add, update and configure your offered services.'}
                       </Text>
-                      <TouchableOpacity
-                        onPress={() => setAddServiceModalVisible(true)}
-                        style={[styles.sectionAddBtn, { backgroundColor: activeTheme.accentBtnBg }]}
-                      >
-                        <MaterialCommunityIcons name="plus" size={18} color={activeTheme.accentBtnText} />
-                        <Text style={[styles.sectionAddBtnText, { color: activeTheme.accentBtnText }]}>Add Service</Text>
-                      </TouchableOpacity>
+                      {providerRole !== 'staff' && (
+                        <TouchableOpacity
+                          onPress={() => setAddServiceModalVisible(true)}
+                          style={[styles.sectionAddBtn, { backgroundColor: activeTheme.accentBtnBg }]}
+                        >
+                          <MaterialCommunityIcons name="plus" size={18} color={activeTheme.accentBtnText} />
+                          <Text style={[styles.sectionAddBtnText, { color: activeTheme.accentBtnText }]}>Add Service</Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
 
                     {services.length === 0 ? (
@@ -5752,12 +5775,14 @@ function ProviderAppContent() {
                                 </Text>
                               </TouchableOpacity>
 
-                              <TouchableOpacity
-                                onPress={() => handleOpenEditService(item)}
-                                style={styles.serviceCardEditBtnCompact}
-                              >
-                                <MaterialCommunityIcons name="pencil-outline" size={14} color="#0084FF" />
-                              </TouchableOpacity>
+                              {providerRole !== 'staff' && (
+                                <TouchableOpacity
+                                  onPress={() => handleOpenEditService(item)}
+                                  style={styles.serviceCardEditBtnCompact}
+                                >
+                                  <MaterialCommunityIcons name="pencil-outline" size={14} color="#0084FF" />
+                                </TouchableOpacity>
+                              )}
                             </View>
                           </GlassCard>
                         ))}

@@ -24,6 +24,8 @@ export interface ProviderBooking {
   bookingNumber: string;
   customerName: string;
   customerPhone?: string;
+  serviceId?: number;
+  service_id?: number;
   serviceName: string;
   packageName?: string;
   price: number;
@@ -209,6 +211,8 @@ export interface ProviderProfileData {
   company_badge?: 'company' | 'shop';
   owner_id?: number | null;
   company_id?: number | null;
+  assigned_services?: Array<{ id: number; service_id: number; name: string; price: number; duration?: string }>;
+  assigned_service_ids?: number[];
   progress: ProfileProgress;
   bank_account?: ProviderBankAccount | null;
   branches?: ProviderBranchItem[];
@@ -290,6 +294,8 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             bookingNumber: item.booking_number || `SN-${item.id}`,
             customerName: item.customer_first_name || 'Verified Customer',
             customerPhone: item.customer_phone || undefined,
+            serviceId: Number(item.service_id) || undefined,
+            service_id: Number(item.service_id) || undefined,
             serviceName: item.service_name || 'Vehicle Service',
             packageName: item.vehicle_type ? `${item.vehicle_type} Service` : 'Standard Package',
             price: Number(item.total_amount) || 0,
