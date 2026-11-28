@@ -352,6 +352,8 @@ function ProviderAppContent() {
   const [avatarPickerModalVisible, setAvatarPickerModalVisible] = useState<boolean>(false);
   const [localAvatarUrl, setLocalAvatarUrl] = useState<string | null>(null);
   const [formCompanyName, setFormCompanyName] = useState('');
+  const [providerRole, setProviderRole] = useState<'owner' | 'staff'>('owner');
+  const [companyBadge, setCompanyBadge] = useState<'company' | 'shop'>('company');
   const [formEmail, setFormEmail] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formAddress, setFormAddress] = useState('');
@@ -394,6 +396,8 @@ function ProviderAppContent() {
     if (profileData) {
       setFormFullName(profileData.full_name || providerUser?.first_name || '');
       setFormCompanyName(profileData.company_name || '');
+      setProviderRole((profileData.badge as 'owner' | 'staff') || 'owner');
+      setCompanyBadge((profileData.company_badge as 'company' | 'shop') || 'company');
       setFormGender(profileData.gender || '');
       setFormDob(profileData.dob || '');
       setFormAge(profileData.age ? String(profileData.age) : '');
@@ -751,6 +755,8 @@ function ProviderAppContent() {
 
         setFormFullName(fetchedProfile.full_name || '');
         setFormCompanyName(fetchedProfile.company_name || '');
+        setProviderRole((fetchedProfile.badge as 'owner' | 'staff') || 'owner');
+        setCompanyBadge((fetchedProfile.company_badge as 'company' | 'shop') || 'company');
         setFormEmail(fetchedProfile.email || '');
         setFormPhone(fetchedProfile.phone || '');
         setFormAltPhone(fetchedProfile.alt_phone_number || '');
@@ -1286,6 +1292,10 @@ function ProviderAppContent() {
       showCustomAlert('Sign In Required', 'Please sign in to accept bookings.');
       return;
     }
+    if (providerRole === 'staff') {
+      showCustomAlert('Staff Account', 'Staff members cannot accept bookings. Only the company or shop owner can accept customer bookings.');
+      return;
+    }
     try {
       setActionInProgressId(booking.numericId);
       const res = await updateProviderBookingStatusApi(booking.numericId, 'accepted', activeProviderId);
@@ -1573,6 +1583,8 @@ function ProviderAppContent() {
       const res = await saveProviderProfileApi(activeProviderId, {
         full_name: formFullName,
         company_name: formCompanyName,
+        company_badge: companyBadge,
+        badge: providerRole,
         gender: formGender,
         dob: formDob,
         age: formAge,
@@ -2394,22 +2406,31 @@ function ProviderAppContent() {
             <View style={styles.actionButtonsGroupNew}>
               {booking.status === 'pending' && (
                 <>
-                  <TouchableOpacity
-                    onPress={() => handleRejectBooking(booking)}
-                    style={[styles.distinctActionBtn, styles.declineBtnNew]}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialCommunityIcons name="close" size={15} color="#FF453A" />
-                    <Text style={[styles.distinctActionBtnText, { color: '#FF453A' }]}>Reject</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => handleAcceptBooking(booking)}
-                    style={[styles.distinctActionBtn, styles.acceptBtnNew]}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialCommunityIcons name="check" size={15} color="#FFFFFF" />
-                    <Text style={[styles.distinctActionBtnText, { color: '#FFFFFF' }]}>Accept</Text>
-                  </TouchableOpacity>
+                  {providerRole === 'staff' ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(245, 158, 11, 0.12)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, gap: 5, borderWidth: 1, borderColor: '#F59E0B' }}>
+                      <MaterialCommunityIcons name="lock-outline" size={13} color="#F59E0B" />
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#F59E0B' }}>Staff (Owner Accepts)</Text>
+                    </View>
+                  ) : (
+                    <>
+                      <TouchableOpacity
+                        onPress={() => handleRejectBooking(booking)}
+                        style={[styles.distinctActionBtn, styles.declineBtnNew]}
+                        activeOpacity={0.8}
+                      >
+                        <MaterialCommunityIcons name="close" size={15} color="#FF453A" />
+                        <Text style={[styles.distinctActionBtnText, { color: '#FF453A' }]}>Reject</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => handleAcceptBooking(booking)}
+                        style={[styles.distinctActionBtn, styles.acceptBtnNew]}
+                        activeOpacity={0.8}
+                      >
+                        <MaterialCommunityIcons name="check" size={15} color="#FFFFFF" />
+                        <Text style={[styles.distinctActionBtnText, { color: '#FFFFFF' }]}>Accept</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
                 </>
               )}
 
@@ -3254,10 +3275,24 @@ function ProviderAppContent() {
                   {formDob || 'Not set'} {formAge ? `• ${formAge} yrs` : ''}
                 </Text>
               </View>
+              <View style={styles.prettySummaryRow}>
+                <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Account Role</Text>
+                <View style={[styles.prettyValueChip, { backgroundColor: providerRole === 'staff' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(5, 194, 121, 0.12)' }]}>
+                  <MaterialCommunityIcons name={providerRole === 'staff' ? 'badge-account-outline' : 'shield-crown-outline'} size={13} color={providerRole === 'staff' ? '#F59E0B' : '#05c279'} />
+                  <Text style={[styles.prettyValueChipText, { color: providerRole === 'staff' ? '#F59E0B' : '#05c279' }]}>
+                    {providerRole === 'staff' ? 'Staff Member' : 'Owner'}
+                  </Text>
+                </View>
+              </View>
               {hasCompany && (
                 <View style={styles.prettySummaryRow}>
-                  <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Company Name</Text>
-                  <Text style={[styles.prettySummaryVal, { color: '#05c279' }]}>{formCompanyName || 'Registered'}</Text>
+                  <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>
+                    {companyBadge === 'shop' ? 'Shop Name' : 'Company Name'}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                    <MaterialCommunityIcons name={companyBadge === 'shop' ? 'store' : 'domain'} size={14} color="#05c279" />
+                    <Text style={[styles.prettySummaryVal, { color: '#05c279' }]}>{formCompanyName || 'Registered'}</Text>
+                  </View>
                 </View>
               )}
               <View style={styles.prettySummaryHint}>
@@ -3332,16 +3367,53 @@ function ProviderAppContent() {
               </View>
 
               {hasCompany && (
-                <View style={styles.webFormRow}>
-                  <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Company Name:</Text>
-                  <TextInput
-                    style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
-                    value={formCompanyName}
-                    onChangeText={setFormCompanyName}
-                    placeholder="e.g. Apex Electricals Pvt. Ltd."
-                    placeholderTextColor={activeTheme.textSecondary}
-                  />
-                </View>
+                <>
+                  <View style={styles.webFormRow}>
+                    <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Business Type (Badge):</Text>
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                      <TouchableOpacity
+                        onPress={() => setCompanyBadge('company')}
+                        style={[
+                          styles.genderPillBtn,
+                          {
+                            backgroundColor: companyBadge === 'company' ? '#05c279' : activeTheme.tableHeaderBg,
+                            borderColor: companyBadge === 'company' ? '#05c279' : activeTheme.cardBorder,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: companyBadge === 'company' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                          🏢 Company
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => setCompanyBadge('shop')}
+                        style={[
+                          styles.genderPillBtn,
+                          {
+                            backgroundColor: companyBadge === 'shop' ? '#05c279' : activeTheme.tableHeaderBg,
+                            borderColor: companyBadge === 'shop' ? '#05c279' : activeTheme.cardBorder,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: companyBadge === 'shop' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                          🏪 Shop
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <View style={styles.webFormRow}>
+                    <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>
+                      {companyBadge === 'shop' ? 'Shop Name:' : 'Company Name:'}
+                    </Text>
+                    <TextInput
+                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                      value={formCompanyName}
+                      onChangeText={setFormCompanyName}
+                      placeholder={companyBadge === 'shop' ? "e.g. Apex Electrical & Tool Shop" : "e.g. Apex Electricals Pvt. Ltd."}
+                      placeholderTextColor={activeTheme.textSecondary}
+                    />
+                  </View>
+                </>
               )}
 
               <View style={styles.prettyFormActionRow}>
@@ -7031,27 +7103,36 @@ function ProviderAppContent() {
                   <View style={[styles.modalActionsFooter, { borderTopColor: activeTheme.cardBorder }]}>
                     {quickViewBooking.status === 'pending' && (
                       <View style={styles.modalActionButtonsWrap}>
-                        <TouchableOpacity
-                          onPress={() => {
-                            const b = quickViewBooking;
-                            setQuickViewBooking(null);
-                            handleRejectBooking(b);
-                          }}
-                          style={[styles.modalActionBtn, styles.declineBtn]}
-                        >
-                          <MaterialCommunityIcons name="close" size={16} color="#FF453A" />
-                          <Text style={[styles.actionBtnText, { color: '#FF453A' }]}>Reject</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => {
-                            const b = quickViewBooking;
-                            handleAcceptBooking(b);
-                          }}
-                          style={[styles.modalActionBtn, styles.acceptBtn]}
-                        >
-                          <MaterialCommunityIcons name="check" size={16} color="#FFFFFF" />
-                          <Text style={[styles.actionBtnText, { color: '#FFFFFF' }]}>Accept Booking</Text>
-                        </TouchableOpacity>
+                        {providerRole === 'staff' ? (
+                          <View style={{ flex: 1, padding: 10, borderRadius: 8, backgroundColor: 'rgba(245, 158, 11, 0.12)', alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#F59E0B' }}>
+                            <MaterialCommunityIcons name="lock-outline" size={15} color="#F59E0B" />
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#F59E0B' }}>Staff Account: Only Owner Accepts Bookings</Text>
+                          </View>
+                        ) : (
+                          <>
+                            <TouchableOpacity
+                              onPress={() => {
+                                const b = quickViewBooking;
+                                setQuickViewBooking(null);
+                                handleRejectBooking(b);
+                              }}
+                              style={[styles.modalActionBtn, styles.declineBtn]}
+                            >
+                              <MaterialCommunityIcons name="close" size={16} color="#FF453A" />
+                              <Text style={[styles.actionBtnText, { color: '#FF453A' }]}>Reject</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => {
+                                const b = quickViewBooking;
+                                handleAcceptBooking(b);
+                              }}
+                              style={[styles.modalActionBtn, styles.acceptBtn]}
+                            >
+                              <MaterialCommunityIcons name="check" size={16} color="#FFFFFF" />
+                              <Text style={[styles.actionBtnText, { color: '#FFFFFF' }]}>Accept Booking</Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
                       </View>
                     )}
 
@@ -9144,7 +9225,7 @@ const styles = StyleSheet.create({
   },
   scrollContentContainer: {
     flexGrow: 1,
-    paddingBottom: isMobile ? 110 : 40,
+    paddingBottom: isMobile ? 150 : 50,
   },
   sectionTitle: {
     fontSize: 24,
@@ -11300,13 +11381,13 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     textAlign: 'right',
-    flexShrink: 1,
   },
   prettySummaryValWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    flexShrink: 0,
+    flexShrink: 1,
+    flexWrap: 'nowrap',
     gap: 5,
   },
   prettyValueChip: {

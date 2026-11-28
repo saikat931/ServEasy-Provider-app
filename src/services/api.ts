@@ -205,6 +205,10 @@ export interface ProviderProfileData {
   is_on_duty?: boolean;
   status: 'ACTIVE' | 'SUSPENDED';
   created_at: string;
+  badge?: 'owner' | 'staff';
+  company_badge?: 'company' | 'shop';
+  owner_id?: number | null;
+  company_id?: number | null;
   progress: ProfileProgress;
   bank_account?: ProviderBankAccount | null;
   branches?: ProviderBranchItem[];
@@ -830,6 +834,8 @@ export async function saveProviderProfileApi(
     daily_rate?: number | string;
     monthly_rate?: number | string;
     service_description?: string;
+    company_badge?: 'company' | 'shop';
+    badge?: 'owner' | 'staff';
   }
 ): Promise<{ success: boolean; message: string; progress?: ProfileProgress }> {
   try {
