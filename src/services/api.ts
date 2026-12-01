@@ -500,7 +500,7 @@ export async function getProviderServiceChargesApi(
  */
 export async function pollProviderLiveEventsApi(
   providerId: number,
-  lastEventId?: number
+  lastEventId?: number | null
 ): Promise<{ success: boolean; events: LiveProviderEvent[]; lastEventId: number }> {
   if (!providerId) {
     return { success: false, events: [], lastEventId: lastEventId || 0 };
@@ -515,7 +515,7 @@ export async function pollProviderLiveEventsApi(
     if (user?.access_token) {
       query.set('token', user.access_token);
     }
-    if (lastEventId !== undefined && lastEventId !== null && lastEventId > 0) {
+    if (lastEventId !== undefined && lastEventId !== null && lastEventId >= 0) {
       query.set('last_event_id', String(lastEventId));
     }
 

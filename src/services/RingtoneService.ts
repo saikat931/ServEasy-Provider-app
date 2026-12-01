@@ -29,10 +29,11 @@ class RingtoneServiceManager {
   private isPreviewingNow: boolean = false;
   private isVibrating: boolean = false;
   private isAudioModeConfigured: boolean = false;
+  private ringSessionToken: number = 0;
 
   /**
    * Configure global audio mode once to allow playback in silent mode,
-   * background audio continuation, and non-blocking ducking.
+   * background audio continuation, and transient audio focus.
    */
   private async ensureAudioMode(): Promise<void> {
     if (this.isAudioModeConfigured) return;
@@ -43,7 +44,7 @@ class RingtoneServiceManager {
       await AudioModule.setAudioModeAsync({
         playsInSilentMode: true,
         shouldPlayInBackground: true,
-        interruptionMode: 'mixWithOthers',
+        interruptionMode: 'doNotMix',
       });
       this.isAudioModeConfigured = true;
     } catch (err) {
@@ -88,8 +89,13 @@ class RingtoneServiceManager {
     try {
       this.stopPreview();
       this.stopRinging();
+      const token = ++this.ringSessionToken;
 
       const settings = await loadRingtoneSettings();
+      if (this.ringSessionToken !== token) {
+        return false;
+      }
+
       this.activeBookingId = bookingId;
       this.isRingingNow = true;
 
@@ -109,6 +115,9 @@ class RingtoneServiceManager {
       if (AudioModule && AudioModule.createAudioPlayer) {
         await this.ensureAudioMode();
         const source = await this.resolveAudioSource(settings);
+        if (!this.isRingingNow || this.ringSessionToken !== token) {
+          return false;
+        }
         const player = AudioModule.createAudioPlayer(source);
         player.loop = true;
         player.volume = settings.volume ?? 1.0;
@@ -130,6 +139,7 @@ class RingtoneServiceManager {
    * Stop ringtone immediately and release all audio/vibration resources.
    */
   public stopRinging(): void {
+    this.ringSessionToken++;
     if (this.player) {
       try {
         this.player.pause();

@@ -280,6 +280,10 @@ function ProviderAppContent() {
   const [ringtoneSettingsModalVisible, setRingtoneSettingsModalVisible] = useState<boolean>(false);
   const activeRingingBookingIdRef = useRef<number | string | null>(null);
   const handledBookingIdsRef = useRef<Set<number>>(new Set());
+  const knownBookingIdsRef = useRef<Set<number>>(new Set());
+  const hasLoadedInitialBookingsRef = useRef<boolean>(false);
+  const providerRoleRef = useRef<'owner' | 'staff'>('owner');
+  const loadLiveDataRef = useRef<(isPullRefresh?: boolean, overrideProviderId?: number) => Promise<void>>(async () => {});
 
   // Provider Online / Off Duty Toggle + Bottom-Slide Confirmation Sheet States
   const [isOnDuty, setIsOnDuty] = useState<boolean>(true);
@@ -589,8 +593,8 @@ function ProviderAppContent() {
     AsyncStorage.getItem(`serveasy_provider_duty_${activeProviderId}`)
       .then((val) => {
         if (!mounted || val === null) return;
-        // If provider ID is not approved by admin / superadmin, force Offline
-        if (!isProviderIdApproved()) {
+        // Wait until profileData is actually loaded before forcing Offline for unapproved ID
+        if (profileData && !isProviderIdApproved()) {
           setIsOnDuty(false);
           isOnDutyRef.current = false;
           return;
@@ -697,8 +701,16 @@ function ProviderAppContent() {
   };
 
   // Reference to track last SSE event ID to avoid duplicate alerts
-  const lastEventIdRef = useRef<number>(0);
+  const lastEventIdRef = useRef<number | null>(null);
   const pollerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    lastEventIdRef.current = null;
+    handledBookingIdsRef.current.clear();
+    knownBookingIdsRef.current.clear();
+    hasLoadedInitialBookingsRef.current = false;
+    activeRingingBookingIdRef.current = null;
+  }, [activeProviderId]);
 
   // Check stored login on mount
   useEffect(() => {
@@ -728,6 +740,42 @@ function ProviderAppContent() {
   // Server live statistics state
   const [serverStats, setServerStats] = useState<ProviderStats | null>(null);
   const [weatherRefreshNonce, setWeatherRefreshNonce] = useState<number>(0);
+
+  const triggerIncomingBookingAlert = useCallback(
+    (bId: number, bNumber: string, customerName: string) => {
+      if (!bId) return;
+      if (providerRoleRef.current === 'staff' || !isOnDutyRef.current) {
+        return;
+      }
+      if (handledBookingIdsRef.current.has(bId)) {
+        return;
+      }
+      handledBookingIdsRef.current.add(bId);
+      activeRingingBookingIdRef.current = bId;
+
+      try {
+        RingtoneService.startRinging(bId);
+      } catch (rErr) {
+        console.warn('Ringtone error:', rErr);
+      }
+
+      if (activeSectionRef.current === 'dashboard' && !hasActiveModalRef.current) {
+        setBookingFilter('pending');
+        setActiveSection('bookings');
+      }
+
+      setLiveToast({
+        id: Date.now(),
+        title: '🔔 New Booking Alert!',
+        message: `New booking ${bNumber} received from ${customerName || 'Customer'}!`,
+        type: 'success',
+        actionTab: 'bookings',
+        isLiveBooking: true,
+        bookingId: bId,
+      });
+    },
+    []
+  );
 
   // Load Live Data from Database
   const loadLiveData = useCallback(async (isPullRefresh: boolean = false, overrideProviderId?: number) => {
@@ -782,6 +830,25 @@ function ProviderAppContent() {
 
       if (fetchedBookings && Array.isArray(fetchedBookings)) {
         setBookings(fetchedBookings);
+
+        // Seed existing IDs on initial load; ring cleanly if a brand-new pending booking appears later
+        if (!hasLoadedInitialBookingsRef.current) {
+          fetchedBookings.forEach((b) => {
+            if (b.numericId) knownBookingIdsRef.current.add(b.numericId);
+          });
+          hasLoadedInitialBookingsRef.current = true;
+        } else {
+          for (const b of fetchedBookings) {
+            const bId = Number(b.numericId || 0);
+            if (!bId) continue;
+            if (!knownBookingIdsRef.current.has(bId)) {
+              knownBookingIdsRef.current.add(bId);
+              if (b.status === 'pending') {
+                triggerIncomingBookingAlert(bId, b.bookingNumber || `#${bId}`, b.customerName || 'Customer');
+              }
+            }
+          }
+        }
       } else {
         setBookings([]);
       }
@@ -796,6 +863,9 @@ function ProviderAppContent() {
           fetchedProfile.avatar_url = effectiveAvatar;
         }
         setProfileData(fetchedProfile);
+
+        const nextRole = (fetchedProfile.badge as 'owner' | 'staff') || 'owner';
+        providerRoleRef.current = nextRole;
 
         // Sync On/Off Duty state with serveasy-providers.is_active (Gated by ID Approval)
         const verStatus = (fetchedProfile.verified_status || fetchedProfile.progress?.id_status || '').toLowerCase();
@@ -817,7 +887,7 @@ function ProviderAppContent() {
 
         setFormFullName(fetchedProfile.full_name || '');
         setFormCompanyName(fetchedProfile.company_name || '');
-        setProviderRole((fetchedProfile.badge as 'owner' | 'staff') || 'owner');
+        setProviderRole(nextRole);
         setCompanyBadge((fetchedProfile.company_badge as 'company' | 'shop') || 'company');
         setAssignedServiceIds(fetchedProfile.assigned_service_ids || []);
         setFormEmail(fetchedProfile.email || '');
@@ -868,7 +938,9 @@ function ProviderAppContent() {
       setIsLoading(false);
       setRefreshing(false);
     }
-  }, [activeProviderId, providerUser]);
+  }, [activeProviderId, providerUser, triggerIncomingBookingAlert]);
+
+  loadLiveDataRef.current = loadLiveData;
 
   // Initial Data Load
   useEffect(() => {
@@ -885,92 +957,71 @@ function ProviderAppContent() {
         const result = await pollProviderLiveEventsApi(activeProviderId, lastEventIdRef.current);
         if (!isActive) return;
 
-        if (result.success && result.events && result.events.length > 0) {
-          lastEventIdRef.current = result.lastEventId;
-
-          const latestEvent: LiveProviderEvent = result.events[result.events.length - 1];
-          const bNumber = latestEvent.payload?.booking_number || `#${latestEvent.booking_id}`;
-
-          let toastTitle = '⚡ Live Booking Update';
-          let toastMsg = `Booking ${bNumber} was updated`;
-          let toastType: 'success' | 'info' | 'warning' = 'info';
-
-          if (latestEvent.event_name === 'booking.created') {
-            if (!isOnDutyRef.current) {
-              // Off Duty: silently sync booking list without ringing, vibrating, or auto-redirecting
-              loadLiveData(false);
-              return;
-            }
-            toastTitle = '🔔 New Booking Alert!';
-            toastMsg = `New booking ${bNumber} received from ${latestEvent.payload?.customer_name || 'Customer'}!`;
-            toastType = 'success';
-
-            // Continuous ringtone and phone vibration alert (NO gray modal overlay)
-            // Strictly Owner Only: Staff members CANNOT receive incoming booking requests or ringtones.
-            if (providerRole === 'staff') {
-              return;
-            }
-            const bId = Number(latestEvent.booking_id || latestEvent.payload?.booking_id);
-            if (bId && !handledBookingIdsRef.current.has(bId)) {
-              handledBookingIdsRef.current.add(bId);
-              activeRingingBookingIdRef.current = bId;
-
-              // 1. Immediately trigger repeating vibration pattern on device
-              try {
-                Vibration.vibrate([0, 800, 400, 800, 400, 800], true);
-              } catch (vErr) {
-                console.warn('Vibration error:', vErr);
-              }
-
-              // 2. Play ringtone audio
-              try {
-                RingtoneService.startRinging(bId);
-              } catch (rErr) {
-                console.warn('Ringtone error:', rErr);
-              }
-
-              // 3. SMART AUTO-REDIRECT:
-              // If provider is idle on Overview dashboard (and not in an open modal),
-              // immediately auto-navigate to Bookings page with 'pending' filter!
-              if (activeSectionRef.current === 'dashboard' && !hasActiveModalRef.current) {
-                setBookingFilter('pending');
-                setActiveSection('bookings');
-              }
-            }
-          } else if (latestEvent.event_name === 'booking.accepted') {
-            toastTitle = '✅ Booking Accepted';
-            toastMsg = `Booking ${bNumber} has been accepted.`;
-            toastType = 'info';
-          } else if (latestEvent.event_name === 'booking.rejected') {
-            toastTitle = '❌ Booking Rejected';
-            toastMsg = `Booking ${bNumber} was declined.`;
-            toastType = 'warning';
-          } else if (latestEvent.event_name === 'booking.cancelled') {
-            toastTitle = '❌ Booking Cancelled';
-            toastMsg = `Booking ${bNumber} was cancelled by the customer.`;
-            toastType = 'warning';
-
-            // If cancelled booking is currently ringing, halt sound and vibration immediately
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
-            activeRingingBookingIdRef.current = null;
+        if (result.success) {
+          if (typeof result.lastEventId === 'number' && result.lastEventId >= 0) {
+            lastEventIdRef.current = result.lastEventId;
           }
 
-          setLiveToast({
-            id: Date.now(),
-            title: toastTitle,
-            message: toastMsg,
-            type: toastType,
-            actionTab: 'bookings',
-            isLiveBooking: latestEvent.event_name === 'booking.created',
-            bookingId: Number(latestEvent.booking_id || latestEvent.payload?.booking_id),
-          });
+          if (result.events && result.events.length > 0) {
+            let triggeredLiveRing = false;
+            let lastUpdateEvent: LiveProviderEvent | null = null;
 
-          loadLiveData(false);
-        } else if (result.lastEventId > 0) {
-          lastEventIdRef.current = result.lastEventId;
+            for (const ev of result.events) {
+              const bId = Number(ev.booking_id || ev.payload?.booking_id || 0);
+              const bNumber = ev.payload?.booking_number || `#${ev.booking_id}`;
+
+              if (ev.event_name === 'booking.created') {
+                if (bId) {
+                  knownBookingIdsRef.current.add(bId);
+                  if (isOnDutyRef.current && providerRoleRef.current !== 'staff') {
+                    triggerIncomingBookingAlert(bId, bNumber, ev.payload?.customer_name || 'Customer');
+                    triggeredLiveRing = true;
+                  }
+                }
+              } else if (ev.event_name === 'booking.cancelled') {
+                try {
+                  Vibration.cancel();
+                  RingtoneService.stopRinging();
+                } catch (_) {}
+                activeRingingBookingIdRef.current = null;
+                lastUpdateEvent = ev;
+              } else {
+                lastUpdateEvent = ev;
+              }
+            }
+
+            if (!triggeredLiveRing && lastUpdateEvent) {
+              const bNumber = lastUpdateEvent.payload?.booking_number || `#${lastUpdateEvent.booking_id}`;
+              let toastTitle = '⚡ Live Booking Update';
+              let toastMsg = `Booking ${bNumber} was updated`;
+              let toastType: 'success' | 'info' | 'warning' = 'info';
+
+              if (lastUpdateEvent.event_name === 'booking.accepted') {
+                toastTitle = '✅ Booking Accepted';
+                toastMsg = `Booking ${bNumber} has been accepted.`;
+              } else if (lastUpdateEvent.event_name === 'booking.rejected') {
+                toastTitle = '❌ Booking Rejected';
+                toastMsg = `Booking ${bNumber} was declined.`;
+                toastType = 'warning';
+              } else if (lastUpdateEvent.event_name === 'booking.cancelled') {
+                toastTitle = '❌ Booking Cancelled';
+                toastMsg = `Booking ${bNumber} was cancelled by the customer.`;
+                toastType = 'warning';
+              }
+
+              setLiveToast({
+                id: Date.now(),
+                title: toastTitle,
+                message: toastMsg,
+                type: toastType,
+                actionTab: 'bookings',
+                isLiveBooking: false,
+                bookingId: Number(lastUpdateEvent.booking_id || lastUpdateEvent.payload?.booking_id),
+              });
+            }
+
+            loadLiveData(false);
+          }
         }
       } catch (e) {
         // Silent catch
@@ -981,13 +1032,13 @@ function ProviderAppContent() {
       }
     };
 
-    pollerTimerRef.current = setTimeout(runPoll, 2000);
+    pollerTimerRef.current = setTimeout(runPoll, 1500);
 
     return () => {
       isActive = false;
       if (pollerTimerRef.current) clearTimeout(pollerTimerRef.current);
     };
-  }, [activeProviderId, loadLiveData]);
+  }, [activeProviderId, loadLiveData, triggerIncomingBookingAlert]);
 
   // Auto-dismiss live toast after 5 seconds (except for live incoming bookings which require provider action)
   useEffect(() => {
@@ -1131,6 +1182,9 @@ function ProviderAppContent() {
         }
       } else if (nextAppState === 'active') {
         NotificationService.clearPendingBookingsNotification();
+        if (activeProviderIdRef.current) {
+          loadLiveDataRef.current(false);
+        }
         checkAndApplyUpdates(false);
       }
     });
