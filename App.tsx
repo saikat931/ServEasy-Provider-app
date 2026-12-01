@@ -52,9 +52,12 @@ import {
   ProviderBankAccount,
   ProviderBranchItem,
   ProviderStats,
+  ProviderSubcategoryItem,
+  DEFAULT_SUBCATEGORIES,
   fetchProviderBookingsApi,
   fetchProviderServicesApi,
   fetchProviderStatsApi,
+  fetchSubcategoriesApi,
   updateProviderBookingStatusApi,
   pollProviderLiveEventsApi,
   fetchProviderProfileApi,
@@ -246,9 +249,12 @@ function ProviderAppContent() {
   const [isPayingDues, setIsPayingDues] = useState(false);
 
   // Add Service Modal state
+  const [subcategoriesList, setSubcategoriesList] = useState<ProviderSubcategoryItem[]>(DEFAULT_SUBCATEGORIES);
   const [addServiceModalVisible, setAddServiceModalVisible] = useState(false);
   const [newServiceName, setNewServiceName] = useState('');
   const [newServiceSub, setNewServiceSub] = useState('');
+  const [newServiceSubId, setNewServiceSubId] = useState<number | undefined>(undefined);
+  const [addSubDropdownOpen, setAddSubDropdownOpen] = useState(false);
   const [newServiceRate, setNewServiceRate] = useState('');
   const [newServiceDuration, setNewServiceDuration] = useState('');
 
@@ -261,6 +267,7 @@ function ProviderAppContent() {
   const [editingService, setEditingService] = useState<ProviderServiceItem | null>(null);
   const [editServiceName, setEditServiceName] = useState('');
   const [editServiceSub, setEditServiceSub] = useState('');
+  const [editSubDropdownOpen, setEditSubDropdownOpen] = useState(false);
   const [editServiceRate, setEditServiceRate] = useState('');
   const [editServiceDuration, setEditServiceDuration] = useState('');
   const [editServiceIsActive, setEditServiceIsActive] = useState(true);
@@ -704,13 +711,18 @@ function ProviderAppContent() {
       }
     }
     try {
-      const [fetchedBookings, fetchedServices, fetchedProfile, fetchedCharges, fetchedStats] = await Promise.all([
+      const [fetchedBookings, fetchedServices, fetchedProfile, fetchedCharges, fetchedStats, fetchedSubcategories] = await Promise.all([
         fetchProviderBookingsApi(targetProviderId),
         fetchProviderServicesApi(targetProviderId),
         fetchProviderProfileApi(targetProviderId),
         getProviderServiceChargesApi(targetProviderId),
         fetchProviderStatsApi(targetProviderId),
+        fetchSubcategoriesApi(),
       ]);
+
+      if (fetchedSubcategories && fetchedSubcategories.length > 0) {
+        setSubcategoriesList(fetchedSubcategories);
+      }
 
       if (fetchedStats) {
         setServerStats(fetchedStats);
@@ -2194,13 +2206,17 @@ function ProviderAppContent() {
     }
     const priceNum = parseFloat(newServiceRate) || 0;
     const durNum = parseInt(newServiceDuration) || 60;
+    const trimmedSub = newServiceSub.trim();
+    const matchedSubId =
+      newServiceSubId ??
+      subcategoriesList.find((item) => item.name.toLowerCase() === trimmedSub.toLowerCase())?.id;
     const tempIdNum = Math.floor(100 + Math.random() * 900);
     const tempId = `#${tempIdNum}`;
     const newService: ProviderServiceItem = {
       id: tempId,
       numericId: tempIdNum,
       name: newServiceName.trim(),
-      subcategory: newServiceSub.trim(),
+      subcategory: trimmedSub,
       rate: `₹${priceNum.toFixed(2)}`,
       duration: `${durNum} mins`,
       price: priceNum,
@@ -2210,6 +2226,8 @@ function ProviderAppContent() {
     setServices((prev) => [newService, ...prev]);
     setNewServiceName('');
     setNewServiceSub('');
+    setNewServiceSubId(undefined);
+    setAddSubDropdownOpen(false);
     setNewServiceRate('');
     setNewServiceDuration('');
     setAddServiceModalVisible(false);
@@ -2220,6 +2238,7 @@ function ProviderAppContent() {
           name: newService.name,
           base_price: priceNum,
           duration_minutes: durNum,
+          subcategory_id: matchedSubId,
           subcategory_name: newService.subcategory,
         });
         if (!res.success) {
@@ -2277,6 +2296,7 @@ function ProviderAppContent() {
     setEditingService(service);
     setEditServiceName(service.name);
     setEditServiceSub(service.subcategory);
+    setEditSubDropdownOpen(false);
     const rawRate = service.rate ? service.rate.replace(/[^0-9.]/g, '') : String(service.price || '');
     setEditServiceRate(rawRate);
     setEditServiceDuration(service.duration);
@@ -2325,8 +2345,147 @@ function ProviderAppContent() {
 
     setServices(updatedServices);
     setEditingService(null);
+    setEditSubDropdownOpen(false);
     loadLiveData(false);
     Alert.alert('Service Updated', `"${editServiceName.trim()}" details have been updated.`);
+  };
+
+  const renderSubcategoryDropdown = ({
+    label,
+    selectedName,
+    serviceNameHint,
+    isOpen,
+    onToggle,
+    onSelect,
+  }: {
+    label: string;
+    selectedName: string;
+    serviceNameHint: string;
+    isOpen: boolean;
+    onToggle: () => void;
+    onSelect: (sub: ProviderSubcategoryItem) => void;
+  }) => {
+    const selectedLabel = selectedName.trim();
+    return (
+      <View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>{label}</Text>
+          {selectedLabel ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+              <MaterialCommunityIcons name={getServiceIcon(serviceNameHint, selectedLabel)} size={14} color="#0084FF" />
+              <Text style={{ fontSize: 11, color: '#0084FF', fontWeight: '600' }}>Icon Preview</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onToggle}
+          style={[
+            styles.modalInput,
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              borderColor: isOpen ? '#0084FF' : activeTheme.cardBorder,
+              marginBottom: isOpen ? 6 : 12,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            {selectedLabel ? (
+              <MaterialCommunityIcons
+                name={getServiceIcon(serviceNameHint, selectedLabel)}
+                size={16}
+                color="#0084FF"
+              />
+            ) : (
+              <MaterialCommunityIcons name="shape-outline" size={16} color={activeTheme.textSecondary} />
+            )}
+            <Text
+              numberOfLines={1}
+              style={{
+                flex: 1,
+                fontSize: 13,
+                fontWeight: '600',
+                color: selectedLabel ? activeTheme.textPrimary : activeTheme.textSecondary,
+              }}
+            >
+              {selectedLabel || 'Select subcategory'}
+            </Text>
+          </View>
+          <MaterialCommunityIcons
+            name={isOpen ? 'chevron-up' : 'chevron-down'}
+            size={20}
+            color={activeTheme.textSecondary}
+          />
+        </TouchableOpacity>
+
+        {isOpen && (
+          <View
+            style={{
+              maxHeight: 210,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: activeTheme.cardBorder,
+              backgroundColor: theme === 'dark' ? '#1C1F24' : '#F8FAFC',
+              marginBottom: 12,
+              overflow: 'hidden',
+            }}
+          >
+            <ScrollView nestedScrollEnabled={true} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
+              {subcategoriesList.map((sub, index) => {
+                const isSelected = selectedLabel.toLowerCase() === sub.name.toLowerCase();
+                return (
+                  <TouchableOpacity
+                    key={`${sub.id}-${sub.name}`}
+                    onPress={() => onSelect(sub)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      borderBottomWidth: index < subcategoriesList.length - 1 ? 1 : 0,
+                      borderBottomColor: activeTheme.cardBorder,
+                      backgroundColor: isSelected ? 'rgba(0, 132, 255, 0.14)' : 'transparent',
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                      <MaterialCommunityIcons
+                        name={getServiceIcon(sub.name, sub.name)}
+                        size={16}
+                        color={isSelected ? '#0084FF' : activeTheme.textSecondary}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 13,
+                            fontWeight: isSelected ? '700' : '600',
+                            color: isSelected ? '#0084FF' : activeTheme.textPrimary,
+                          }}
+                        >
+                          {sub.name}
+                        </Text>
+                        {sub.categoryName ? (
+                          <Text numberOfLines={1} style={{ fontSize: 10, color: activeTheme.textSecondary }}>
+                            {sub.categoryName}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    {isSelected ? (
+                      <MaterialCommunityIcons name="check" size={16} color="#0084FF" />
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
+      </View>
+    );
   };
 
   if (showSplash) {
@@ -5773,7 +5932,10 @@ function ProviderAppContent() {
                       </Text>
                       {providerRole !== 'staff' && (
                         <TouchableOpacity
-                          onPress={() => setAddServiceModalVisible(true)}
+                          onPress={() => {
+                            setAddSubDropdownOpen(false);
+                            setAddServiceModalVisible(true);
+                          }}
                           style={[styles.sectionAddBtn, { backgroundColor: activeTheme.accentBtnBg }]}
                         >
                           <MaterialCommunityIcons name="plus" size={18} color={activeTheme.accentBtnText} />
@@ -6672,6 +6834,7 @@ function ProviderAppContent() {
                   style={styles.drawerActionItem}
                   onPress={() => {
                     closeRightDrawer();
+                    setAddSubDropdownOpen(false);
                     setAddServiceModalVisible(true);
                   }}
                 >
@@ -7656,62 +7819,17 @@ function ProviderAppContent() {
                     onChangeText={setEditServiceName}
                   />
 
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Category / Subcategory</Text>
-                    {editServiceSub ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-                        <MaterialCommunityIcons name={getServiceIcon(editServiceName, editServiceSub)} size={14} color="#0084FF" />
-                        <Text style={{ fontSize: 11, color: '#0084FF', fontWeight: '600' }}>Icon Preview</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <TextInput
-                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                    placeholder="e.g. Bike Wash, Car Wash"
-                    placeholderTextColor={activeTheme.textSecondary}
-                    value={editServiceSub}
-                    onChangeText={setEditServiceSub}
-                  />
-
-                  {/* Category Shortcut Chips */}
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-                    {[
-                      'Bike Wash',
-                      'Car Wash',
-                      'Vehicle Servicing',
-                      'Vehicle Parts',
-                      'Garage Service',
-                      'Home Maintenance',
-                      'Bathroom Wash',
-                      'Kitchen Wash',
-                      'Room Decor',
-                    ].map((cat) => (
-                      <TouchableOpacity
-                        key={cat}
-                        onPress={() => setEditServiceSub(cat)}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 4,
-                          paddingHorizontal: 8,
-                          paddingVertical: 5,
-                          borderRadius: 6,
-                          backgroundColor: editServiceSub === cat ? '#0084FF' : activeTheme.tableHeaderBg,
-                          borderWidth: 1,
-                          borderColor: editServiceSub === cat ? '#0084FF' : activeTheme.cardBorder,
-                        }}
-                      >
-                        <MaterialCommunityIcons
-                          name={getServiceIcon(cat, cat)}
-                          size={12}
-                          color={editServiceSub === cat ? '#FFFFFF' : activeTheme.textSecondary}
-                        />
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: editServiceSub === cat ? '#FFFFFF' : activeTheme.textSecondary }}>
-                          {cat}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  {renderSubcategoryDropdown({
+                    label: 'Category / Subcategory',
+                    selectedName: editServiceSub,
+                    serviceNameHint: editServiceName,
+                    isOpen: editSubDropdownOpen,
+                    onToggle: () => setEditSubDropdownOpen((prev) => !prev),
+                    onSelect: (sub) => {
+                      setEditServiceSub(sub.name);
+                      setEditSubDropdownOpen(false);
+                    },
+                  })}
 
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <View style={{ flex: 1 }}>
@@ -7841,117 +7959,88 @@ function ProviderAppContent() {
           animationType="fade"
           transparent={true}
           visible={addServiceModalVisible}
-          onRequestClose={() => setAddServiceModalVisible(false)}
+          onRequestClose={() => {
+            setAddSubDropdownOpen(false);
+            setAddServiceModalVisible(false);
+          }}
         >
           <View style={styles.modalOverlay}>
             <GlassWrapper
               intensity={25}
               tint="dark"
-              style={[styles.modalContent, { backgroundColor: theme === 'dark' ? 'rgba(25, 27, 30, 0.9)' : 'rgba(255, 255, 255, 0.95)', borderColor: activeTheme.cardBorder }]}
+              style={[
+                styles.modalContent,
+                {
+                  backgroundColor: theme === 'dark' ? 'rgba(25, 27, 30, 0.9)' : 'rgba(255, 255, 255, 0.95)',
+                  borderColor: activeTheme.cardBorder,
+                  maxHeight: SCREEN_HEIGHT * 0.85,
+                },
+              ]}
             >
               <Text style={[styles.modalTitle, { color: activeTheme.textPrimary }]}>Add New Service</Text>
 
-              <View style={styles.modalForm}>
-                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Name</Text>
-                <TextInput
-                  style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  placeholder="e.g. Car Polish, Deep Clean"
-                  placeholderTextColor={activeTheme.textSecondary}
-                  value={newServiceName}
-                  onChangeText={setNewServiceName}
-                />
+              <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled={true}>
+                <View style={styles.modalForm}>
+                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Name</Text>
+                  <TextInput
+                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+                    placeholder="e.g. Car Polish, Deep Clean"
+                    placeholderTextColor={activeTheme.textSecondary}
+                    value={newServiceName}
+                    onChangeText={setNewServiceName}
+                  />
 
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Subcategory</Text>
-                  {newServiceSub ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
-                      <MaterialCommunityIcons name={getServiceIcon(newServiceName, newServiceSub)} size={14} color="#0084FF" />
-                      <Text style={{ fontSize: 11, color: '#0084FF', fontWeight: '600' }}>Icon Preview</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <TextInput
-                  style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  placeholder="e.g. Car Wash, Bike Wash"
-                  placeholderTextColor={activeTheme.textSecondary}
-                  value={newServiceSub}
-                  onChangeText={setNewServiceSub}
-                />
+                  {renderSubcategoryDropdown({
+                    label: 'Subcategory',
+                    selectedName: newServiceSub,
+                    serviceNameHint: newServiceName,
+                    isOpen: addSubDropdownOpen,
+                    onToggle: () => setAddSubDropdownOpen((prev) => !prev),
+                    onSelect: (sub) => {
+                      setNewServiceSub(sub.name);
+                      setNewServiceSubId(sub.id);
+                      setAddSubDropdownOpen(false);
+                    },
+                  })}
 
-                {/* Category Shortcut Chips */}
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-                  {[
-                    'Bike Wash',
-                    'Car Wash',
-                    'Vehicle Servicing',
-                    'Vehicle Parts',
-                    'Garage Service',
-                    'Home Maintenance',
-                    'Bathroom Wash',
-                    'Kitchen Wash',
-                    'Room Decor',
-                  ].map((cat) => (
+                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Rate (INR)</Text>
+                  <TextInput
+                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+                    placeholder="e.g. 15.00"
+                    keyboardType="numeric"
+                    placeholderTextColor={activeTheme.textSecondary}
+                    value={newServiceRate}
+                    onChangeText={setNewServiceRate}
+                  />
+
+                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Duration</Text>
+                  <TextInput
+                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+                    placeholder="e.g. 45 mins, 1 hour"
+                    placeholderTextColor={activeTheme.textSecondary}
+                    value={newServiceDuration}
+                    onChangeText={setNewServiceDuration}
+                  />
+
+                  <View style={styles.modalActions}>
                     <TouchableOpacity
-                      key={cat}
-                      onPress={() => setNewServiceSub(cat)}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 4,
-                        paddingHorizontal: 8,
-                        paddingVertical: 5,
-                        borderRadius: 6,
-                        backgroundColor: newServiceSub === cat ? '#0084FF' : activeTheme.tableHeaderBg,
-                        borderWidth: 1,
-                        borderColor: newServiceSub === cat ? '#0084FF' : activeTheme.cardBorder,
-                      }}
+                      onPress={handleAddService}
+                      style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: activeTheme.accentBtnBg }]}
                     >
-                      <MaterialCommunityIcons
-                        name={getServiceIcon(cat, cat)}
-                        size={12}
-                        color={newServiceSub === cat ? '#FFFFFF' : activeTheme.textSecondary}
-                      />
-                      <Text style={{ fontSize: 10, fontWeight: '700', color: newServiceSub === cat ? '#FFFFFF' : activeTheme.textSecondary }}>
-                        {cat}
-                      </Text>
+                      <Text style={[styles.modalBtnText, { color: activeTheme.accentBtnText }]}>Create</Text>
                     </TouchableOpacity>
-                  ))}
+                    <TouchableOpacity
+                      onPress={() => {
+                        setAddSubDropdownOpen(false);
+                        setAddServiceModalVisible(false);
+                      }}
+                      style={[styles.modalBtn, styles.modalCancelBtn]}
+                    >
+                      <Text style={[styles.modalBtnText, { color: activeTheme.textSecondary }]}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-
-                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Rate (INR)</Text>
-                <TextInput
-                  style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  placeholder="e.g. 15.00"
-                  keyboardType="numeric"
-                  placeholderTextColor={activeTheme.textSecondary}
-                  value={newServiceRate}
-                  onChangeText={setNewServiceRate}
-                />
-
-                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Duration</Text>
-                <TextInput
-                  style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  placeholder="e.g. 45 mins, 1 hour"
-                  placeholderTextColor={activeTheme.textSecondary}
-                  value={newServiceDuration}
-                  onChangeText={setNewServiceDuration}
-                />
-
-                <View style={styles.modalActions}>
-                  <TouchableOpacity
-                    onPress={handleAddService}
-                    style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: activeTheme.accentBtnBg }]}
-                  >
-                    <Text style={[styles.modalBtnText, { color: activeTheme.accentBtnText }]}>Create</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setAddServiceModalVisible(false)}
-                    style={[styles.modalBtn, styles.modalCancelBtn]}
-                  >
-                    <Text style={[styles.modalBtnText, { color: activeTheme.textSecondary }]}>Cancel</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              </ScrollView>
             </GlassWrapper>
           </View>
         </Modal>

@@ -119,6 +119,14 @@ export interface ProviderUser {
   refresh_token?: string;
 }
 
+export interface ProviderSubcategoryItem {
+  id: number;
+  categoryId?: number;
+  categoryName?: string;
+  name: string;
+  iconClass?: string;
+}
+
 export interface ProfilePillar {
   name: string;
   done: boolean;
@@ -578,6 +586,63 @@ export async function fetchProviderStatsApi(providerId: number): Promise<Provide
   return null;
 }
 
+export const DEFAULT_SUBCATEGORIES: ProviderSubcategoryItem[] = [
+  { id: 2, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Bike Wash' },
+  { id: 1, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Car Wash' },
+  { id: 3, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Repair' },
+  { id: 6, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Servicing' },
+  { id: 7, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Parts' },
+  { id: 8, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Garage Service' },
+  { id: 4, categoryId: 2, categoryName: 'Home & Living Services', name: 'Room Cleaning' },
+  { id: 9, categoryId: 2, categoryName: 'Home & Living Services', name: 'Home Maintenance' },
+  { id: 10, categoryId: 2, categoryName: 'Home & Living Services', name: 'Bathroom Wash' },
+  { id: 11, categoryId: 2, categoryName: 'Home & Living Services', name: 'Kitchen Wash' },
+  { id: 12, categoryId: 2, categoryName: 'Home & Living Services', name: 'Deep Cleaning' },
+  { id: 13, categoryId: 2, categoryName: 'Home & Living Services', name: 'Room Decor' },
+  { id: 14, categoryId: 2, categoryName: 'Home & Living Services', name: 'AC Service' },
+];
+
+/**
+ * Fetch available service subcategories from backend catalog (falls back cleanly if offline)
+ */
+export async function fetchSubcategoriesApi(): Promise<ProviderSubcategoryItem[]> {
+  try {
+    const res = await fetch(`${API_BASE_URL}/categories.php?action=overview`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const json = await res.json();
+      const rawSubs = json?.data?.subcategories;
+      if (json?.success && Array.isArray(rawSubs) && rawSubs.length > 0) {
+        const seen = new Set<string>();
+        const parsed: ProviderSubcategoryItem[] = [];
+        for (const row of rawSubs) {
+          const id = Number(row.subcategory_id ?? row.id ?? 0);
+          const name = String(row.subcategory_name ?? row.name ?? '').trim();
+          if (!id || !name) continue;
+          const dedupeKey = `${id}:${name.toLowerCase()}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          parsed.push({
+            id,
+            categoryId: Number(row.category_id ?? 0) || undefined,
+            categoryName: row.category_name ? String(row.category_name).trim() : undefined,
+            name,
+            iconClass: row.icon_class ? String(row.icon_class).trim() : undefined,
+          });
+        }
+        if (parsed.length > 0) {
+          return parsed;
+        }
+      }
+    }
+  } catch (e) {
+    console.log('[Provider API] Error fetching subcategories:', e);
+  }
+  return DEFAULT_SUBCATEGORIES;
+}
+
 /**
  * Create a new service for the provider in serveasy-services
  */
@@ -600,7 +665,7 @@ export async function createProviderServiceApi(
       headers: authHeaders,
       body: JSON.stringify({
         provider_id: providerId,
-        subcategory_id: serviceData.subcategory_id || 1,
+        subcategory_id: serviceData.subcategory_id || undefined,
         subcategory_name: serviceData.subcategory_name || undefined,
         name: serviceData.name,
         base_price: serviceData.base_price,
