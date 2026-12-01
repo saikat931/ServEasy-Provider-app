@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { API_BASE_URL } from './api';
 
 export interface ScalePixelUploadResult {
   success: boolean;
@@ -8,6 +9,7 @@ export interface ScalePixelUploadResult {
   savedPercent?: number;
   compressedSizeKb?: number;
   originalSizeKb?: number;
+  alreadySavedInDb?: boolean;
   message?: string;
 }
 
@@ -63,17 +65,17 @@ function normalizeScalePixelUrl(url: string): string {
 }
 
 /**
- * Step 1: Compress and crop/resize the image using ScalePixel (ephemeral compression engine only).
+ * Step 1: Compress and crop/resize the image using ScalePixel (with strict 8s timeout so uploads never hang).
  */
 async function compressWithScalePixel(
   imageUri: string,
   mimeType: string,
   opts: CompressOptions
 ): Promise<ScalePixelCompressedMeta | null> {
-  // 1A. Try native FileSystem.uploadAsync
+  // 1A. Try native FileSystem.uploadAsync with 8s cap
   try {
     if (FileSystem.uploadAsync) {
-      const uploadResponse = await FileSystem.uploadAsync(
+      const uploadPromise = FileSystem.uploadAsync(
         `${SCALEPIXEL_API_URL}/compress.php`,
         imageUri,
         {
@@ -99,6 +101,11 @@ async function compressWithScalePixel(
         }
       );
 
+      const uploadResponse = await Promise.race([
+        uploadPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+      ]);
+
       if (uploadResponse?.body) {
         const json = safeJsonParse(uploadResponse.body);
         if (json.status === 'success' && json.data?.download_url) {
@@ -113,15 +120,21 @@ async function compressWithScalePixel(
         if (json.message) {
           console.warn('[ScalePixel] uploadAsync compression error:', json.message);
         }
+      } else {
+        // Timed out waiting on Render cold start — skip slow base64 retry and upload directly
+        return null;
       }
     }
   } catch (fsErr: any) {
-    console.warn('[ScalePixel] FileSystem.uploadAsync error, trying base64 fallback:', fsErr?.message || fsErr);
+    console.warn('[ScalePixel] FileSystem.uploadAsync error, skipping to fast direct fallback:', fsErr?.message || fsErr);
+    if (Platform.OS !== 'web') {
+      return null;
+    }
   }
 
-  // 1B. Base64 fallback for React Native / Hermes compatibility
+  // 1B. Web-only Base64 fallback with 8s AbortController
   try {
-    if (FileSystem.readAsStringAsync) {
+    if (Platform.OS === 'web' && FileSystem.readAsStringAsync) {
       const base64Data = await FileSystem.readAsStringAsync(imageUri, {
         encoding: FileSystem.EncodingType.Base64,
       });
@@ -138,6 +151,8 @@ async function compressWithScalePixel(
         bodyParams.append('height', opts.height);
         bodyParams.append('fit', opts.fit);
 
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
         const res = await fetch(`${SCALEPIXEL_API_URL}/compress.php`, {
           method: 'POST',
           headers: {
@@ -147,7 +162,9 @@ async function compressWithScalePixel(
             'X-ScalePixel-Secret': SCALEPIXEL_SECRET_KEY,
           },
           body: bodyParams.toString(),
+          signal: controller.signal,
         });
+        clearTimeout(timer);
 
         const json = safeJsonParse(await res.text());
         if (json.status === 'success' && json.data?.download_url) {
@@ -347,49 +364,117 @@ async function compressAndStoreImage(
 }
 
 /**
- * Compresses a provider profile photo via ScalePixel (600x600 WebP @ 80%)
- * and stores it permanently on ServEasy Media Server under uploads/providers/profiles/.
+ * Single-hop backend upload for profile photos & live selfies:
+ * Phone -> dealer-auth-api.php (select old photo -> compress to WebP -> delete old + store new on ServEasy Media Server -> save DB).
+ */
+async function uploadSingleHopToBackend(
+  action: 'update_avatar' | 'submit_live_selfie',
+  fieldName: 'avatar' | 'selfie',
+  imageUri: string,
+  providerId: number | string,
+  defaultFileName: string
+): Promise<ScalePixelUploadResult> {
+  try {
+    const { mimeType } = inferMimeType(imageUri, defaultFileName);
+    const endpoint = `${API_BASE_URL}/dealer-auth-api.php?action=${action}&provider_id=${providerId}`;
+
+    let rawBody = '';
+    if (Platform.OS !== 'web' && FileSystem.uploadAsync) {
+      const uploadResponse = await FileSystem.uploadAsync(endpoint, imageUri, {
+        httpMethod: 'POST',
+        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+        fieldName,
+        mimeType,
+        headers: {
+          Accept: 'application/json',
+          'X-Provider-Id': String(providerId),
+        },
+        parameters: {
+          action,
+          provider_id: String(providerId),
+        },
+      });
+      rawBody = uploadResponse?.body || '';
+    } else {
+      const fd = new FormData();
+      fd.append('action', action);
+      fd.append('provider_id', String(providerId));
+      if (Platform.OS === 'web') {
+        const fileRes = await fetch(imageUri);
+        const blob = await fileRes.blob();
+        (fd as any).append(fieldName, blob, defaultFileName);
+      } else {
+        fd.append(fieldName, { uri: imageUri, name: defaultFileName, type: mimeType } as any);
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'X-Provider-Id': String(providerId) },
+        body: fd,
+      });
+      rawBody = await res.text();
+    }
+
+    if (rawBody) {
+      const json = safeJsonParse(rawBody);
+      const savedUrl = json.avatar_url || json.selfie_url;
+      if (json.status === 'success' && savedUrl) {
+        return {
+          success: true,
+          downloadUrl: savedUrl,
+          alreadySavedInDb: true,
+          message: json.message || 'Photo updated successfully',
+        };
+      }
+      return {
+        success: false,
+        message: json.message || 'Server could not process the photo',
+      };
+    }
+
+    return { success: false, message: 'Empty response from upload server' };
+  } catch (err: any) {
+    console.error(`[SingleHopUpload:${action}] Error:`, err);
+    return {
+      success: false,
+      message: err?.message || 'Network error while uploading photo',
+    };
+  }
+}
+
+/**
+ * Single-hop Profile Photo upload:
+ * Backend selects current photo -> compresses to 600x600 WebP -> deletes old photo -> stores new WebP on ServEasy Media Server.
  */
 export async function uploadProviderAvatarToScalePixel(
   imageUri: string,
   providerId: number | string
 ): Promise<ScalePixelUploadResult> {
-  return compressAndStoreImage(imageUri, {
-    mode: 'balanced',
-    format: 'webp',
-    prefix: `provider_${providerId}`,
-    quality: '80',
-    width: '600',
-    height: '600',
-    fit: 'cover',
-    mediaCategory: 'provider_profile',
-    defaultFileName: `provider_${providerId}.webp`,
-    successMessage: 'Profile photo compressed to WebP and saved successfully',
-  });
+  return uploadSingleHopToBackend('update_avatar', 'avatar', imageUri, providerId, `provider_${providerId}.jpg`);
 }
 
 /**
- * Compresses a provider KYC document or Live Verification Selfie via ScalePixel
- * and stores it permanently on ServEasy Media Server:
- * - selfie -> WebP in uploads/providers/profiles/ (also used as provider_profiles.profile_photo)
- * - front/back ID -> JPEG in uploads/providers/kyc/
+ * Uploads a provider KYC document or Live Verification Selfie:
+ * - selfie -> Single-hop WebP stored in uploads/providers/profiles/
+ * - front/back ID -> Compressed via ScalePixel (8s cap) & stored in uploads/providers/kyc/
  */
 export async function uploadProviderDocToScalePixel(
   imageUri: string,
   providerId: number | string,
   docType: 'front' | 'back' | 'selfie'
 ): Promise<ScalePixelUploadResult> {
-  const isSelfie = docType === 'selfie';
+  if (docType === 'selfie') {
+    return uploadSingleHopToBackend('submit_live_selfie', 'selfie', imageUri, providerId, `provider_${providerId}_selfie.jpg`);
+  }
   return compressAndStoreImage(imageUri, {
-    mode: isSelfie ? 'balanced' : 'document',
-    format: isSelfie ? 'webp' : 'jpeg',
+    mode: 'document',
+    format: 'jpeg',
     prefix: `provider_${providerId}_${docType}`,
     quality: '85',
-    width: isSelfie ? '800' : '2400',
-    height: isSelfie ? '800' : '2400',
-    fit: isSelfie ? 'cover' : 'inside',
-    mediaCategory: isSelfie ? 'provider_profile' : 'provider_kyc',
-    defaultFileName: `provider_${providerId}_${docType}.${isSelfie ? 'webp' : 'jpg'}`,
+    width: '2400',
+    height: '2400',
+    fit: 'inside',
+    mediaCategory: 'provider_kyc',
+    defaultFileName: `provider_${providerId}_${docType}.jpg`,
     successMessage: 'Document photo compressed and saved successfully',
   });
 }

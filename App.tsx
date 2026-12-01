@@ -1842,6 +1842,8 @@ function ProviderAppContent() {
       return;
     }
 
+    // Pre-warm ScalePixel in background while user selects photo so compression completes in <1s
+    fetch('https://scalepixel.onrender.com/api/v1/compress.php').catch(() => {});
     setAvatarPickerModalVisible(true);
   };
 
@@ -1904,14 +1906,16 @@ function ProviderAppContent() {
       const selectedUri = result.assets[0].uri;
       setIsUploadingAvatar(true);
 
-      // In-app background processing: send directly to ScalePixel Quantum Engine
+      // Single-hop upload: backend deletes old photo, compresses to WebP, and saves on ServEasy Media Server
       const uploadResult = await uploadProviderAvatarToScalePixel(selectedUri, activeProviderId!);
 
       if (uploadResult.success && uploadResult.downloadUrl) {
         const newAvatarUrl = uploadResult.downloadUrl;
 
-        // Persist avatar in ServEasy backend database
-        await updateProviderAvatarApi(activeProviderId!, newAvatarUrl);
+        // Persist avatar in DB only if not already saved by the single-hop backend endpoint
+        if (!uploadResult.alreadySavedInDb) {
+          await updateProviderAvatarApi(activeProviderId!, newAvatarUrl);
+        }
 
         // Update local React state instantly
         setLocalAvatarUrl(newAvatarUrl);
@@ -1932,7 +1936,7 @@ function ProviderAppContent() {
 
         Alert.alert(
           'Photo Uploaded Successfully! ✅',
-          'Your profile photo has been uploaded successfully and will be automatically updated across the app within a minute.'
+          'Your profile photo has been optimized to WebP and updated across your profile!'
         );
       } else {
         Alert.alert('Upload Failed', uploadResult.message || 'ScalePixel could not process the photo.');
@@ -1998,13 +2002,15 @@ function ProviderAppContent() {
         type: 'info',
       });
 
-      // Upload to ScalePixel
+      // Single-hop selfie upload & DB verification update
       const uploadRes = await uploadProviderDocToScalePixel(selfieUri, activeProviderId, 'selfie');
       if (uploadRes.success && uploadRes.downloadUrl) {
         const selfieUrl = uploadRes.downloadUrl;
 
-        // Submit to backend
-        const subRes = await submitProviderLiveSelfieApi(activeProviderId, selfieUrl);
+        // Submit to backend only if not already saved by single-hop endpoint
+        const subRes = uploadRes.alreadySavedInDb
+          ? { success: true, message: uploadRes.message || 'Live selfie saved!' }
+          : await submitProviderLiveSelfieApi(activeProviderId, selfieUrl);
         if (subRes.success) {
           // Update profile photo and local state
           setLocalAvatarUrl(selfieUrl);
