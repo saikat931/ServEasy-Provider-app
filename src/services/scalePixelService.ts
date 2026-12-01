@@ -21,7 +21,8 @@ export const SERVEASY_MEDIA_UPLOAD_URL = 'https://growing-darkgreen-herring-66.h
 export type ServEasyMediaCategory = 'provider_profile' | 'provider_kyc' | 'provider_shop';
 
 interface CompressOptions {
-  mode: 'avatar' | 'document' | 'gallery';
+  mode: 'avatar' | 'document' | 'gallery' | 'balanced';
+  format: 'jpeg' | 'webp';
   prefix: string;
   quality: string;
   width: string;
@@ -89,7 +90,7 @@ async function compressWithScalePixel(
             mode: opts.mode,
             prefix: opts.prefix,
             include_seconds: '1',
-            format: 'jpeg',
+            format: opts.format,
             quality: opts.quality,
             width: opts.width,
             height: opts.height,
@@ -131,7 +132,7 @@ async function compressWithScalePixel(
         bodyParams.append('mode', opts.mode);
         bodyParams.append('prefix', opts.prefix);
         bodyParams.append('include_seconds', '1');
-        bodyParams.append('format', 'jpeg');
+        bodyParams.append('format', opts.format);
         bodyParams.append('quality', opts.quality);
         bodyParams.append('width', opts.width);
         bodyParams.append('height', opts.height);
@@ -288,13 +289,13 @@ async function compressAndStoreImage(
     // Step 2: Pull compressed binary into local temp cache before saving to ServEasy Media Server
     if (compressed?.downloadUrl && FileSystem.cacheDirectory && FileSystem.downloadAsync) {
       try {
-        const cleanName = (compressed.filename || `${opts.prefix}.jpg`).replace(/[^a-zA-Z0-9_.-]/g, '_');
+        const cleanName = (compressed.filename || opts.defaultFileName).replace(/[^a-zA-Z0-9_.-]/g, '_');
         const targetLocalUri = `${FileSystem.cacheDirectory}sp_compressed_${Date.now()}_${cleanName}`;
         const dlRes = await FileSystem.downloadAsync(compressed.downloadUrl, targetLocalUri);
         if (dlRes && dlRes.status === 200 && dlRes.uri) {
           tempDownloadedUri = dlRes.uri;
           fileToStoreUri = dlRes.uri;
-          uploadMimeType = 'image/jpeg';
+          uploadMimeType = opts.format === 'webp' ? 'image/webp' : 'image/jpeg';
           filenameHint = cleanName;
         }
       } catch (dlErr: any) {
@@ -346,7 +347,7 @@ async function compressAndStoreImage(
 }
 
 /**
- * Compresses a provider profile photo via ScalePixel (600x600 JPEG @ 80%)
+ * Compresses a provider profile photo via ScalePixel (600x600 WebP @ 80%)
  * and stores it permanently on ServEasy Media Server under uploads/providers/profiles/.
  */
 export async function uploadProviderAvatarToScalePixel(
@@ -354,23 +355,24 @@ export async function uploadProviderAvatarToScalePixel(
   providerId: number | string
 ): Promise<ScalePixelUploadResult> {
   return compressAndStoreImage(imageUri, {
-    mode: 'avatar',
+    mode: 'balanced',
+    format: 'webp',
     prefix: `provider_${providerId}`,
     quality: '80',
     width: '600',
     height: '600',
     fit: 'cover',
     mediaCategory: 'provider_profile',
-    defaultFileName: `provider_${providerId}.jpg`,
-    successMessage: 'Profile photo compressed and saved successfully',
+    defaultFileName: `provider_${providerId}.webp`,
+    successMessage: 'Profile photo compressed to WebP and saved successfully',
   });
 }
 
 /**
  * Compresses a provider KYC document or Live Verification Selfie via ScalePixel
  * and stores it permanently on ServEasy Media Server:
- * - selfie -> uploads/providers/profiles/ (also used as provider_profiles.profile_photo)
- * - front/back ID -> uploads/providers/kyc/
+ * - selfie -> WebP in uploads/providers/profiles/ (also used as provider_profiles.profile_photo)
+ * - front/back ID -> JPEG in uploads/providers/kyc/
  */
 export async function uploadProviderDocToScalePixel(
   imageUri: string,
@@ -379,14 +381,15 @@ export async function uploadProviderDocToScalePixel(
 ): Promise<ScalePixelUploadResult> {
   const isSelfie = docType === 'selfie';
   return compressAndStoreImage(imageUri, {
-    mode: isSelfie ? 'avatar' : 'document',
+    mode: isSelfie ? 'balanced' : 'document',
+    format: isSelfie ? 'webp' : 'jpeg',
     prefix: `provider_${providerId}_${docType}`,
     quality: '85',
     width: isSelfie ? '800' : '2400',
     height: isSelfie ? '800' : '2400',
     fit: isSelfie ? 'cover' : 'inside',
     mediaCategory: isSelfie ? 'provider_profile' : 'provider_kyc',
-    defaultFileName: `provider_${providerId}_${docType}.jpg`,
+    defaultFileName: `provider_${providerId}_${docType}.${isSelfie ? 'webp' : 'jpg'}`,
     successMessage: 'Document photo compressed and saved successfully',
   });
 }
@@ -401,6 +404,7 @@ export async function uploadProviderGalleryPhotoToScalePixel(
 ): Promise<ScalePixelUploadResult> {
   return compressAndStoreImage(imageUri, {
     mode: 'gallery',
+    format: 'jpeg',
     prefix: `provider_${providerId}_gallery`,
     quality: '85',
     width: '2400',
