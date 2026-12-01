@@ -47,6 +47,7 @@ import { getServiceIcon } from './src/services/serviceIcons';
 import {
   ProviderBooking,
   ProviderServiceItem,
+  ServiceAddonItem,
   ProviderUser,
   ProviderProfileData,
   ProviderBankAccount,
@@ -82,10 +83,59 @@ import {
   submitProviderLiveSelfieApi,
   toggleProviderDutyApi,
 } from './src/services/api';
-import { uploadProviderAvatarToScalePixel, uploadProviderDocToScalePixel, uploadProviderGalleryPhotoToScalePixel } from './src/services/scalePixelService';
+import {
+  uploadProviderAvatarToScalePixel,
+  uploadProviderDocToScalePixel,
+  uploadProviderGalleryPhotoToScalePixel,
+  uploadProviderServiceImageToMediaServer,
+} from './src/services/scalePixelService';
 import { reverseGeocodeCoords, acquireDeviceLocation, getGoogleMapTileUrl, DoorstepAddressResult } from './src/services/locationHelper';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+interface ServiceFormDraft {
+  name: string;
+  description: string;
+  worksListText: string;
+  subcategory: string;
+  subcategoryId?: number;
+  serviceMode: 'offline' | 'online';
+  rate: string;
+  duration: string;
+  rangeKm: number;
+  addons: ServiceAddonItem[];
+  localImageUri: string;
+  existingImageUrl?: string | null;
+}
+
+const createEmptyServiceDraft = (): ServiceFormDraft => ({
+  name: '',
+  description: '',
+  worksListText: '',
+  subcategory: '',
+  subcategoryId: undefined,
+  serviceMode: 'offline',
+  rate: '',
+  duration: '60',
+  rangeKm: 10,
+  addons: [],
+  localImageUri: '',
+  existingImageUrl: null,
+});
+
+const isWashServiceSelection = (name: string, subName: string, subId?: number): boolean => {
+  const n = (name || '').toLowerCase();
+  const s = (subName || '').toLowerCase();
+  return (
+    subId === 1 ||
+    subId === 2 ||
+    subId === 41 ||
+    s.includes('bike wash') ||
+    s.includes('car wash') ||
+    s.includes('wash') ||
+    n.includes('wash')
+  );
+};
 
 // Android optimization wrapper to bypass expensive BlurView screenshots on Android
 interface GlassWrapperProps {
@@ -248,15 +298,14 @@ function ProviderAppContent() {
   const [showPayDuesModal, setShowPayDuesModal] = useState(false);
   const [isPayingDues, setIsPayingDues] = useState(false);
 
-  // Add Service Modal state
+  // Add / Edit Service Modal state
   const [subcategoriesList, setSubcategoriesList] = useState<ProviderSubcategoryItem[]>(DEFAULT_SUBCATEGORIES);
   const [addServiceModalVisible, setAddServiceModalVisible] = useState(false);
-  const [newServiceName, setNewServiceName] = useState('');
-  const [newServiceSub, setNewServiceSub] = useState('');
-  const [newServiceSubId, setNewServiceSubId] = useState<number | undefined>(undefined);
+  const [addServiceDraft, setAddServiceDraft] = useState<ServiceFormDraft>(createEmptyServiceDraft);
   const [addSubDropdownOpen, setAddSubDropdownOpen] = useState(false);
-  const [newServiceRate, setNewServiceRate] = useState('');
-  const [newServiceDuration, setNewServiceDuration] = useState('');
+  const [addModeDropdownOpen, setAddModeDropdownOpen] = useState(false);
+  const [isSavingService, setIsSavingService] = useState(false);
+  const [serviceRangeTrackWidth, setServiceRangeTrackWidth] = useState(240);
 
   // Quick View Modal state
   const [quickViewBooking, setQuickViewBooking] = useState<ProviderBooking | null>(null);
@@ -265,11 +314,9 @@ function ProviderAppContent() {
 
   // Edit Service Modal state
   const [editingService, setEditingService] = useState<ProviderServiceItem | null>(null);
-  const [editServiceName, setEditServiceName] = useState('');
-  const [editServiceSub, setEditServiceSub] = useState('');
+  const [editServiceDraft, setEditServiceDraft] = useState<ServiceFormDraft>(createEmptyServiceDraft);
   const [editSubDropdownOpen, setEditSubDropdownOpen] = useState(false);
-  const [editServiceRate, setEditServiceRate] = useState('');
-  const [editServiceDuration, setEditServiceDuration] = useState('');
+  const [editModeDropdownOpen, setEditModeDropdownOpen] = useState(false);
   const [editServiceIsActive, setEditServiceIsActive] = useState(true);
 
   // Stylish Custom Alert / Confirmation Modal State
@@ -2199,47 +2246,152 @@ function ProviderAppContent() {
     };
   };
 
-  const handleAddService = async () => {
-    if (!newServiceName || !newServiceSub || !newServiceRate || !newServiceDuration) {
-      Alert.alert('Missing Info', 'Please fill in all service details.');
+  const openAddServiceModal = () => {
+    setAddServiceDraft(createEmptyServiceDraft());
+    setAddSubDropdownOpen(false);
+    setAddModeDropdownOpen(false);
+    setAddServiceModalVisible(true);
+  };
+
+  const launchServiceImagePicker = async (source: 'camera' | 'gallery', target: 'add' | 'edit') => {
+    let ImagePicker: any = null;
+    try {
+      ImagePicker = require('expo-image-picker');
+    } catch (_) {
+      ImagePicker = null;
+    }
+    if (!ImagePicker || (!ImagePicker.launchImageLibraryAsync && !ImagePicker.launchCameraAsync)) {
+      Alert.alert('Unavailable', 'Image picker requires Camera/Gallery access on this device.');
       return;
     }
-    const priceNum = parseFloat(newServiceRate) || 0;
-    const durNum = parseInt(newServiceDuration) || 60;
-    const trimmedSub = newServiceSub.trim();
-    const matchedSubId =
-      newServiceSubId ??
-      subcategoriesList.find((item) => item.name.toLowerCase() === trimmedSub.toLowerCase())?.id;
-    const tempIdNum = Math.floor(100 + Math.random() * 900);
-    const tempId = `#${tempIdNum}`;
-    const newService: ProviderServiceItem = {
-      id: tempId,
-      numericId: tempIdNum,
-      name: newServiceName.trim(),
-      subcategory: trimmedSub,
-      rate: `₹${priceNum.toFixed(2)}`,
-      duration: `${durNum} mins`,
-      price: priceNum,
-      isActive: false,
-      approvalStatus: 'pending',
-    };
-    setServices((prev) => [newService, ...prev]);
-    setNewServiceName('');
-    setNewServiceSub('');
-    setNewServiceSubId(undefined);
-    setAddSubDropdownOpen(false);
-    setNewServiceRate('');
-    setNewServiceDuration('');
-    setAddServiceModalVisible(false);
 
-    if (activeProviderId) {
-      try {
+    try {
+      let result: any;
+      if (source === 'camera') {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Denied', 'Camera permission is required to capture a service image.');
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 0.85 });
+      } else {
+        try {
+          if (ImagePicker.getMediaLibraryPermissionsAsync) {
+            const perm = await ImagePicker.getMediaLibraryPermissionsAsync();
+            if (!perm.granted && perm.canAskAgain && ImagePicker.requestMediaLibraryPermissionsAsync) {
+              await ImagePicker.requestMediaLibraryPermissionsAsync();
+            }
+          }
+        } catch (_) {}
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ['images'],
+          allowsEditing: false,
+          quality: 0.85,
+        });
+      }
+
+      if (!result?.canceled && result?.assets?.[0]?.uri) {
+        const uri = result.assets[0].uri;
+        if (target === 'add') {
+          setAddServiceDraft((prev) => ({ ...prev, localImageUri: uri }));
+        } else {
+          setEditServiceDraft((prev) => ({ ...prev, localImageUri: uri }));
+        }
+      }
+    } catch (err: any) {
+      Alert.alert('Image Error', err?.message || 'Could not select service image.');
+    }
+  };
+
+  const handlePickServiceImage = (target: 'add' | 'edit') => {
+    if (Platform.OS === 'web') {
+      launchServiceImagePicker('gallery', target);
+      return;
+    }
+    Alert.alert('Service Image (Optional)', 'Choose how to add a service photo:', [
+      { text: 'Camera', onPress: () => launchServiceImagePicker('camera', target) },
+      { text: 'Photo Library', onPress: () => launchServiceImagePicker('gallery', target) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  const parseWorksLines = (raw: string): string[] =>
+    raw
+      .split(/[\r\n,]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+  const handleAddService = async () => {
+    const cleanName = addServiceDraft.name.trim();
+    const cleanDesc = addServiceDraft.description.trim();
+    const cleanSub = addServiceDraft.subcategory.trim();
+    const priceNum = parseFloat(addServiceDraft.rate);
+    const durNum = parseInt(addServiceDraft.duration, 10);
+
+    if (!cleanName || !cleanDesc || !cleanSub || isNaN(priceNum) || priceNum <= 0 || isNaN(durNum) || durNum <= 0) {
+      Alert.alert('Missing Info', 'Please fill in Service Name, Description, Subcategory, Base Price, and Duration.');
+      return;
+    }
+    if (isSavingService) return;
+
+    const matchedSubId =
+      addServiceDraft.subcategoryId ??
+      subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
+    const isWash = isWashServiceSelection(cleanName, cleanSub, matchedSubId);
+    const finalMode: 'offline' | 'online' = isWash ? 'offline' : addServiceDraft.serviceMode;
+    const worksArr = parseWorksLines(addServiceDraft.worksListText);
+    const cleanAddons = addServiceDraft.addons
+      .map((a) => ({ name: (a.name || '').trim(), price: Math.max(0, Number(a.price) || 0) }))
+      .filter((a) => a.name.length > 0);
+    const rangeKm = Math.max(1, Math.min(200, Math.round(addServiceDraft.rangeKm || 10)));
+
+    setIsSavingService(true);
+    try {
+      let uploadedImageUrl: string | undefined;
+      if (addServiceDraft.localImageUri && activeProviderId) {
+        const upRes = await uploadProviderServiceImageToMediaServer(addServiceDraft.localImageUri, activeProviderId);
+        if (!upRes.success || !upRes.downloadUrl) {
+          Alert.alert('Image Upload Failed', upRes.message || 'Could not upload service image. Please try again or remove the image.');
+          return;
+        }
+        uploadedImageUrl = upRes.downloadUrl;
+      }
+
+      const tempIdNum = Math.floor(100 + Math.random() * 900);
+      const tempId = `#${tempIdNum}`;
+      const newService: ProviderServiceItem = {
+        id: tempId,
+        numericId: tempIdNum,
+        name: cleanName,
+        subcategory: cleanSub,
+        subcategoryId: matchedSubId,
+        description: cleanDesc,
+        worksList: worksArr,
+        serviceMode: finalMode,
+        serviceRangeKm: rangeKm,
+        addons: cleanAddons,
+        primaryImage: uploadedImageUrl || null,
+        rate: `₹${priceNum.toFixed(2)}`,
+        duration: `${durNum} mins`,
+        price: priceNum,
+        isActive: false,
+        approvalStatus: 'pending',
+      };
+      setServices((prev) => [newService, ...prev]);
+
+      if (activeProviderId) {
         const res = await createProviderServiceApi(activeProviderId, {
-          name: newService.name,
+          name: cleanName,
+          description: cleanDesc,
+          works_list: worksArr,
+          service_mode: finalMode,
+          service_range_km: rangeKm,
+          addons: cleanAddons,
+          image_url: uploadedImageUrl,
           base_price: priceNum,
           duration_minutes: durNum,
           subcategory_id: matchedSubId,
-          subcategory_name: newService.subcategory,
+          subcategory_name: cleanSub,
         });
         if (!res.success) {
           setServices((prev) => prev.filter((s) => s.id !== tempId));
@@ -2248,10 +2400,16 @@ function ProviderAppContent() {
         }
         loadLiveData(false);
         Alert.alert('Submitted for Approval', 'Your service has been added and is pending Admin approval before going live.');
-      } catch (e) {
-        setServices((prev) => prev.filter((s) => s.id !== tempId));
-        Alert.alert('Error', 'Network error while adding service.');
       }
+
+      setAddServiceDraft(createEmptyServiceDraft());
+      setAddSubDropdownOpen(false);
+      setAddModeDropdownOpen(false);
+      setAddServiceModalVisible(false);
+    } catch (e) {
+      Alert.alert('Error', 'Network error while adding service.');
+    } finally {
+      setIsSavingService(false);
     }
   };
 
@@ -2294,60 +2452,129 @@ function ProviderAppContent() {
 
   const handleOpenEditService = (service: ProviderServiceItem) => {
     setEditingService(service);
-    setEditServiceName(service.name);
-    setEditServiceSub(service.subcategory);
-    setEditSubDropdownOpen(false);
     const rawRate = service.rate ? service.rate.replace(/[^0-9.]/g, '') : String(service.price || '');
-    setEditServiceRate(rawRate);
-    setEditServiceDuration(service.duration);
+    const rawDur = service.duration ? service.duration.replace(/[^0-9]/g, '') : '60';
+    const matchedSub = subcategoriesList.find(
+      (item) => item.id === service.subcategoryId || item.name.toLowerCase() === (service.subcategory || '').toLowerCase()
+    );
+    const isWash = isWashServiceSelection(service.name, service.subcategory, matchedSub?.id || service.subcategoryId);
+    setEditServiceDraft({
+      name: service.name || '',
+      description: service.description || '',
+      worksListText: (service.worksList || []).join('\n'),
+      subcategory: service.subcategory || '',
+      subcategoryId: service.subcategoryId ?? matchedSub?.id,
+      serviceMode: isWash ? 'offline' : (service.serviceMode || 'offline'),
+      rate: rawRate,
+      duration: rawDur || '60',
+      rangeKm: Math.max(1, Math.min(200, Math.round(service.serviceRangeKm || 10))),
+      addons: (service.addons || []).map((a) => ({ id: a.id, name: a.name, price: a.price })),
+      localImageUri: '',
+      existingImageUrl: service.primaryImage || null,
+    });
+    setEditSubDropdownOpen(false);
+    setEditModeDropdownOpen(false);
     setEditServiceIsActive(service.isActive !== false && (service.approvalStatus || '').toLowerCase() === 'approved');
   };
 
   const handleSaveEditService = async () => {
     if (!editingService) return;
-    if (!editServiceName.trim() || !editServiceSub.trim() || !editServiceRate.trim() || !editServiceDuration.trim()) {
-      Alert.alert('Missing Info', 'Please fill in all service details.');
+    const cleanName = editServiceDraft.name.trim();
+    const cleanDesc = editServiceDraft.description.trim();
+    const cleanSub = editServiceDraft.subcategory.trim();
+    const priceNum = parseFloat(editServiceDraft.rate);
+    const durNum = parseInt(editServiceDraft.duration, 10);
+
+    if (!cleanName || !cleanSub || isNaN(priceNum) || priceNum <= 0 || isNaN(durNum) || durNum <= 0) {
+      Alert.alert('Missing Info', 'Please fill in Service Name, Subcategory, Base Price, and Duration.');
       return;
     }
+    if (isSavingService) return;
 
-    const priceNum = parseFloat(editServiceRate) || 0;
-    const durNum = parseInt(editServiceDuration) || 60;
+    const matchedSubId =
+      editServiceDraft.subcategoryId ??
+      subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
+    const isWash = isWashServiceSelection(cleanName, cleanSub, matchedSubId);
+    const finalMode: 'offline' | 'online' = isWash ? 'offline' : editServiceDraft.serviceMode;
+    const worksArr = parseWorksLines(editServiceDraft.worksListText);
+    const cleanAddons = editServiceDraft.addons
+      .map((a) => ({ name: (a.name || '').trim(), price: Math.max(0, Number(a.price) || 0) }))
+      .filter((a) => a.name.length > 0);
+    const rangeKm = Math.max(1, Math.min(200, Math.round(editServiceDraft.rangeKm || 10)));
+
     const isApproved = (editingService.approvalStatus || '').toLowerCase() === 'approved';
     const nextIsActive = isApproved ? editServiceIsActive : false;
 
-    if (activeProviderId && editingService.numericId) {
-      const res = await updateProviderServiceApi(editingService.numericId, activeProviderId, {
-        name: editServiceName.trim(),
-        base_price: priceNum,
-        duration_minutes: durNum,
-        is_active: nextIsActive ? 1 : 0,
+    setIsSavingService(true);
+    try {
+      let nextImageUrl = editServiceDraft.existingImageUrl || undefined;
+      if (editServiceDraft.localImageUri && activeProviderId) {
+        const upRes = await uploadProviderServiceImageToMediaServer(
+          editServiceDraft.localImageUri,
+          activeProviderId,
+          editingService.primaryImage || undefined
+        );
+        if (!upRes.success || !upRes.downloadUrl) {
+          Alert.alert('Image Upload Failed', upRes.message || 'Could not upload service image.');
+          return;
+        }
+        nextImageUrl = upRes.downloadUrl;
+      }
+
+      if (activeProviderId && editingService.numericId) {
+        const res = await updateProviderServiceApi(editingService.numericId, activeProviderId, {
+          name: cleanName,
+          description: cleanDesc,
+          works_list: worksArr,
+          subcategory_id: matchedSubId,
+          subcategory_name: cleanSub,
+          service_mode: finalMode,
+          service_range_km: rangeKm,
+          addons: cleanAddons,
+          image_url: nextImageUrl,
+          base_price: priceNum,
+          duration_minutes: durNum,
+          is_active: nextIsActive ? 1 : 0,
+        });
+        if (!res.success) {
+          Alert.alert('Update Failed', res.message || 'Could not update service details.');
+          return;
+        }
+      }
+
+      const updatedServices = services.map((s) => {
+        if (s.id === editingService.id) {
+          return {
+            ...s,
+            name: cleanName,
+            subcategory: cleanSub,
+            subcategoryId: matchedSubId,
+            description: cleanDesc,
+            worksList: worksArr,
+            serviceMode: finalMode,
+            serviceRangeKm: rangeKm,
+            addons: cleanAddons,
+            primaryImage: nextImageUrl || null,
+            rate: `₹${priceNum.toFixed(2)}`,
+            duration: `${durNum} mins`,
+            price: priceNum,
+            isActive: nextIsActive,
+          };
+        }
+        return s;
       });
-      if (!res.success) {
-        Alert.alert('Update Failed', res.message || 'Could not update service details.');
-        return;
-      }
+
+      setServices(updatedServices);
+      setEditingService(null);
+      setEditSubDropdownOpen(false);
+      setEditModeDropdownOpen(false);
+      loadLiveData(false);
+      Alert.alert('Service Updated', `"${cleanName}" details have been updated.`);
+    } catch (e) {
+      Alert.alert('Error', 'Network error while saving service changes.');
+    } finally {
+      setIsSavingService(false);
     }
-
-    const updatedServices = services.map((s) => {
-      if (s.id === editingService.id) {
-        return {
-          ...s,
-          name: editServiceName.trim(),
-          subcategory: editServiceSub.trim(),
-          rate: `₹${priceNum.toFixed(2)}`,
-          duration: editServiceDuration.trim(),
-          price: priceNum,
-          isActive: nextIsActive,
-        };
-      }
-      return s;
-    });
-
-    setServices(updatedServices);
-    setEditingService(null);
-    setEditSubDropdownOpen(false);
-    loadLiveData(false);
-    Alert.alert('Service Updated', `"${editServiceName.trim()}" details have been updated.`);
   };
 
   const renderSubcategoryDropdown = ({
@@ -2484,6 +2711,475 @@ function ProviderAppContent() {
             </ScrollView>
           </View>
         )}
+      </View>
+    );
+  };
+
+  const renderServiceFormFields = ({
+    mode,
+    draft,
+    setDraft,
+    subDropdownOpen,
+    onToggleSubDropdown,
+    onCloseSubDropdown,
+    modeDropdownOpen,
+    onToggleModeDropdown,
+    onCloseModeDropdown,
+  }: {
+    mode: 'add' | 'edit';
+    draft: ServiceFormDraft;
+    setDraft: React.Dispatch<React.SetStateAction<ServiceFormDraft>>;
+    subDropdownOpen: boolean;
+    onToggleSubDropdown: () => void;
+    onCloseSubDropdown: () => void;
+    modeDropdownOpen: boolean;
+    onToggleModeDropdown: () => void;
+    onCloseModeDropdown: () => void;
+  }) => {
+    const washLocked = isWashServiceSelection(draft.name, draft.subcategory, draft.subcategoryId);
+    const activeImagePreview = draft.localImageUri || draft.existingImageUrl || '';
+    const clampedRange = Math.max(1, Math.min(200, Math.round(draft.rangeKm || 10)));
+    const rangePct = ((clampedRange - 1) / 199) * 100;
+
+    const handleSliderTouch = (locationX: number) => {
+      if (!serviceRangeTrackWidth) return;
+      const ratio = Math.max(0, Math.min(1, locationX / serviceRangeTrackWidth));
+      const nextKm = Math.max(1, Math.min(200, Math.round(1 + ratio * 199)));
+      setDraft((prev) => ({ ...prev, rangeKm: nextKm }));
+    };
+
+    return (
+      <View>
+        {/* 1. Service Name */}
+        <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Name</Text>
+        <TextInput
+          style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+          placeholder="Enter service name..."
+          placeholderTextColor={activeTheme.textSecondary}
+          value={draft.name}
+          onChangeText={(text) => {
+            const nextWash = isWashServiceSelection(text, draft.subcategory, draft.subcategoryId);
+            setDraft((prev) => ({
+              ...prev,
+              name: text,
+              serviceMode: nextWash ? 'offline' : prev.serviceMode,
+            }));
+          }}
+        />
+
+        {/* 2. Description */}
+        <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Description</Text>
+        <TextInput
+          style={[
+            styles.modalInput,
+            {
+              color: activeTheme.textPrimary,
+              borderColor: activeTheme.cardBorder,
+              height: 82,
+              paddingTop: 10,
+              paddingBottom: 10,
+              textAlignVertical: 'top',
+            },
+          ]}
+          placeholder="Enter service description..."
+          placeholderTextColor={activeTheme.textSecondary}
+          multiline
+          numberOfLines={3}
+          value={draft.description}
+          onChangeText={(text) => setDraft((prev) => ({ ...prev, description: text }))}
+        />
+
+        {/* 3. Works List / Inclusions */}
+        <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Works List / Inclusions</Text>
+        <Text style={{ fontSize: 10, color: activeTheme.textSecondary, marginBottom: 6 }}>
+          Enter each work / task included on a new line or separated by commas.
+        </Text>
+        <TextInput
+          style={[
+            styles.modalInput,
+            {
+              color: activeTheme.textPrimary,
+              borderColor: activeTheme.cardBorder,
+              height: 98,
+              paddingTop: 10,
+              paddingBottom: 10,
+              textAlignVertical: 'top',
+              marginBottom: 4,
+            },
+          ]}
+          placeholder={'e.g.\nComplete high-pressure foam wash\nChassis & wheels degreasing\nMicrofiber air dry & glass clean'}
+          placeholderTextColor={activeTheme.textSecondary}
+          multiline
+          numberOfLines={4}
+          value={draft.worksListText}
+          onChangeText={(text) => setDraft((prev) => ({ ...prev, worksListText: text }))}
+        />
+        <Text style={{ fontSize: 10, color: activeTheme.textSecondary, marginBottom: 12 }}>
+          These will appear as verified checklist items with green checkmarks during customer booking on Web and Phone.
+        </Text>
+
+        {/* 4. Subcategory */}
+        {renderSubcategoryDropdown({
+          label: 'Subcategory',
+          selectedName: draft.subcategory,
+          serviceNameHint: draft.name,
+          isOpen: subDropdownOpen,
+          onToggle: () => {
+            onCloseModeDropdown();
+            onToggleSubDropdown();
+          },
+          onSelect: (sub) => {
+            const nextWash = isWashServiceSelection(draft.name, sub.name, sub.id);
+            setDraft((prev) => ({
+              ...prev,
+              subcategory: sub.name,
+              subcategoryId: sub.id,
+              serviceMode: nextWash ? 'offline' : prev.serviceMode,
+            }));
+            onCloseSubDropdown();
+          },
+        })}
+
+        {/* 5. Service Mode */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Mode</Text>
+          {washLocked ? (
+            <Text style={{ fontSize: 10, color: '#F59E0B', fontWeight: '600', marginBottom: 4 }}>
+              Wash services require Offline
+            </Text>
+          ) : null}
+        </View>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            onCloseSubDropdown();
+            onToggleModeDropdown();
+          }}
+          style={[
+            styles.modalInput,
+            {
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              borderColor: modeDropdownOpen ? '#0084FF' : activeTheme.cardBorder,
+              marginBottom: modeDropdownOpen ? 6 : 12,
+            },
+          ]}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <MaterialCommunityIcons
+              name={draft.serviceMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+              size={16}
+              color="#0084FF"
+            />
+            <Text style={{ fontSize: 13, fontWeight: '600', color: activeTheme.textPrimary }}>
+              {draft.serviceMode === 'online' ? 'Online' : 'Offline'}
+            </Text>
+          </View>
+          <MaterialCommunityIcons
+            name={modeDropdownOpen ? 'chevron-up' : 'chevron-down'}
+            size={20}
+            color={activeTheme.textSecondary}
+          />
+        </TouchableOpacity>
+        {modeDropdownOpen && (
+          <View
+            style={{
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: activeTheme.cardBorder,
+              backgroundColor: theme === 'dark' ? '#1C1F24' : '#F8FAFC',
+              marginBottom: 12,
+              overflow: 'hidden',
+            }}
+          >
+            {(['offline', 'online'] as const).map((optMode, idx) => {
+              const disabled = optMode === 'online' && washLocked;
+              const isSelected = draft.serviceMode === optMode;
+              return (
+                <TouchableOpacity
+                  key={optMode}
+                  disabled={disabled}
+                  onPress={() => {
+                    setDraft((prev) => ({ ...prev, serviceMode: optMode }));
+                    onCloseModeDropdown();
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    borderBottomWidth: idx === 0 ? 1 : 0,
+                    borderBottomColor: activeTheme.cardBorder,
+                    backgroundColor: isSelected ? 'rgba(0, 132, 255, 0.14)' : 'transparent',
+                    opacity: disabled ? 0.45 : 1,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <MaterialCommunityIcons
+                      name={optMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+                      size={16}
+                      color={isSelected ? '#0084FF' : activeTheme.textSecondary}
+                    />
+                    <Text style={{ fontSize: 13, fontWeight: isSelected ? '700' : '600', color: isSelected ? '#0084FF' : activeTheme.textPrimary }}>
+                      {optMode === 'online' ? 'Online (Remote / Virtual)' : 'Offline (Doorstep / Shop Visit)'}
+                    </Text>
+                  </View>
+                  {isSelected ? <MaterialCommunityIcons name="check" size={16} color="#0084FF" /> : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+        {/* 6. Base Price & Duration */}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Base Price (₹)</Text>
+            <TextInput
+              style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+              placeholder="0.00"
+              keyboardType="decimal-pad"
+              placeholderTextColor={activeTheme.textSecondary}
+              value={draft.rate}
+              onChangeText={(text) => setDraft((prev) => ({ ...prev, rate: text }))}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Duration (minutes)</Text>
+            <TextInput
+              style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+              placeholder="60"
+              keyboardType="number-pad"
+              placeholderTextColor={activeTheme.textSecondary}
+              value={draft.duration}
+              onChangeText={(text) => setDraft((prev) => ({ ...prev, duration: text }))}
+            />
+          </View>
+        </View>
+
+        {/* 7. Service Range (1 km - 200 km) */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary, marginBottom: 0 }]}>Service Range</Text>
+          <Text style={{ fontSize: 13, fontWeight: '800', color: '#05C279' }}>{clampedRange} km</Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <TouchableOpacity
+            onPress={() => setDraft((prev) => ({ ...prev, rangeKm: Math.max(1, clampedRange - 1) }))}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: activeTheme.cardBorder,
+              backgroundColor: activeTheme.tableHeaderBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <MaterialCommunityIcons name="minus" size={16} color={activeTheme.textPrimary} />
+          </TouchableOpacity>
+          <View
+            onLayout={(e) => setServiceRangeTrackWidth(Math.max(80, e.nativeEvent.layout.width))}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderGrant={(e) => handleSliderTouch(e.nativeEvent.locationX)}
+            onResponderMove={(e) => handleSliderTouch(e.nativeEvent.locationX)}
+            style={{
+              flex: 1,
+              height: 28,
+              justifyContent: 'center',
+            }}
+          >
+            <View
+              style={{
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)',
+                overflow: 'hidden',
+              }}
+            >
+              <View style={{ width: `${rangePct}%`, height: '100%', backgroundColor: '#05C279' }} />
+            </View>
+            <View
+              style={{
+                position: 'absolute',
+                left: `${rangePct}%`,
+                marginLeft: -9,
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: '#05C279',
+                borderWidth: 2,
+                borderColor: '#FFFFFF',
+              }}
+            />
+          </View>
+          <TouchableOpacity
+            onPress={() => setDraft((prev) => ({ ...prev, rangeKm: Math.min(200, clampedRange + 1) }))}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: activeTheme.cardBorder,
+              backgroundColor: activeTheme.tableHeaderBg,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <MaterialCommunityIcons name="plus" size={16} color={activeTheme.textPrimary} />
+          </TouchableOpacity>
+        </View>
+        <Text style={{ fontSize: 10, color: activeTheme.textSecondary, marginBottom: 12 }}>
+          Maximum distance you are willing to travel to serve this specific service.
+        </Text>
+
+        {/* 8. Additional Small Services (Addons) */}
+        <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Additional Small Services</Text>
+        {draft.addons.map((addon, idx) => (
+          <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+            <TextInput
+              style={[styles.modalInput, { flex: 1.8, marginBottom: 0, color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+              placeholder="e.g. Interior Polish"
+              placeholderTextColor={activeTheme.textSecondary}
+              value={addon.name}
+              onChangeText={(txt) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  addons: prev.addons.map((item, i) => (i === idx ? { ...item, name: txt } : item)),
+                }))
+              }
+            />
+            <TextInput
+              style={[styles.modalInput, { flex: 0.9, marginBottom: 0, color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+              placeholder="₹ Price"
+              keyboardType="decimal-pad"
+              placeholderTextColor={activeTheme.textSecondary}
+              value={addon.price === 0 ? '' : String(addon.price)}
+              onChangeText={(txt) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  addons: prev.addons.map((item, i) => (i === idx ? { ...item, price: parseFloat(txt) || 0 } : item)),
+                }))
+              }
+            />
+            <TouchableOpacity
+              onPress={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  addons: prev.addons.filter((_, i) => i !== idx),
+                }))
+              }
+              style={{
+                width: 38,
+                height: 42,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: 'rgba(255, 69, 58, 0.45)',
+                backgroundColor: 'rgba(255, 69, 58, 0.12)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <MaterialCommunityIcons name="trash-can-outline" size={17} color="#FF453A" />
+            </TouchableOpacity>
+          </View>
+        ))}
+        <TouchableOpacity
+          onPress={() =>
+            setDraft((prev) => ({
+              ...prev,
+              addons: [...prev.addons, { name: '', price: 0 }],
+            }))
+          }
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            alignSelf: 'flex-start',
+            gap: 6,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: '#05C279',
+            backgroundColor: 'rgba(5, 194, 121, 0.10)',
+            marginBottom: 14,
+          }}
+        >
+          <MaterialCommunityIcons name="plus" size={15} color="#05C279" />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#05C279' }}>Add Small Service</Text>
+        </TouchableOpacity>
+
+        {/* 9. Service Image (Optional) */}
+        <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Image (Optional)</Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            padding: 10,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: activeTheme.cardBorder,
+            backgroundColor: activeTheme.tableHeaderBg,
+            marginBottom: 14,
+          }}
+        >
+          {activeImagePreview ? (
+            <Image
+              source={{ uri: activeImagePreview }}
+              style={{ width: 52, height: 52, borderRadius: 8, backgroundColor: '#1F2937' }}
+            />
+          ) : (
+            <View
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 8,
+                backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <MaterialCommunityIcons name="image-outline" size={24} color={activeTheme.textSecondary} />
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <TouchableOpacity
+              onPress={() => handlePickServiceImage(mode)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'flex-start',
+                gap: 6,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: '#0084FF',
+                backgroundColor: 'rgba(0, 132, 255, 0.12)',
+              }}
+            >
+              <MaterialCommunityIcons name="camera-plus-outline" size={15} color="#0084FF" />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0084FF' }}>
+                {activeImagePreview ? 'Change Photo' : 'Choose Image'}
+              </Text>
+            </TouchableOpacity>
+            <Text numberOfLines={1} style={{ fontSize: 10, color: activeTheme.textSecondary, marginTop: 4 }}>
+              {activeImagePreview ? 'Compressed to WebP on save' : 'No file chosen (optional)'}
+            </Text>
+          </View>
+          {draft.localImageUri ? (
+            <TouchableOpacity
+              onPress={() => setDraft((prev) => ({ ...prev, localImageUri: '' }))}
+              style={{ padding: 6 }}
+            >
+              <MaterialCommunityIcons name="close-circle" size={20} color="#FF453A" />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
     );
   };
@@ -5932,10 +6628,7 @@ function ProviderAppContent() {
                       </Text>
                       {providerRole !== 'staff' && (
                         <TouchableOpacity
-                          onPress={() => {
-                            setAddSubDropdownOpen(false);
-                            setAddServiceModalVisible(true);
-                          }}
+                          onPress={openAddServiceModal}
                           style={[styles.sectionAddBtn, { backgroundColor: activeTheme.accentBtnBg }]}
                         >
                           <MaterialCommunityIcons name="plus" size={18} color={activeTheme.accentBtnText} />
@@ -6834,8 +7527,7 @@ function ProviderAppContent() {
                   style={styles.drawerActionItem}
                   onPress={() => {
                     closeRightDrawer();
-                    setAddSubDropdownOpen(false);
-                    setAddServiceModalVisible(true);
+                    openAddServiceModal();
                   }}
                 >
                   <View style={[styles.drawerActionIconBox, { backgroundColor: 'rgba(0, 132, 255, 0.15)' }]}>
@@ -7728,7 +8420,61 @@ function ProviderAppContent() {
                           </Text>
                         </Text>
                       </View>
+                      <View style={styles.infoRow}>
+                        <MaterialCommunityIcons
+                          name={quickViewService.serviceMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+                          size={16}
+                          color="#0084FF"
+                        />
+                        <Text style={[styles.infoRowText, { color: activeTheme.textPrimary }]}>
+                          Mode: <Text style={{ fontWeight: '700' }}>{(quickViewService.serviceMode || 'offline').toUpperCase()}</Text> • Range: <Text style={{ fontWeight: '700', color: '#05C279' }}>{quickViewService.serviceRangeKm || 10} km</Text>
+                        </Text>
+                      </View>
                     </View>
+
+                    {quickViewService.description ? (
+                      <View style={styles.modalSectionBox}>
+                        <Text style={[styles.modalSectionTitle, { color: activeTheme.textPrimary }]}>Description</Text>
+                        <Text style={{ fontSize: 13, lineHeight: 19, color: activeTheme.textSecondary }}>
+                          {quickViewService.description}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {quickViewService.worksList && quickViewService.worksList.length > 0 ? (
+                      <View style={styles.modalSectionBox}>
+                        <Text style={[styles.modalSectionTitle, { color: activeTheme.textPrimary }]}>Works List / Inclusions</Text>
+                        {quickViewService.worksList.map((workItem, idx) => (
+                          <View key={idx} style={[styles.infoRow, { marginBottom: 4 }]}>
+                            <MaterialCommunityIcons name="check-circle" size={15} color="#05C279" />
+                            <Text style={[styles.infoRowText, { color: activeTheme.textPrimary }]}>{workItem}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    {quickViewService.addons && quickViewService.addons.length > 0 ? (
+                      <View style={styles.modalSectionBox}>
+                        <Text style={[styles.modalSectionTitle, { color: activeTheme.textPrimary }]}>Additional Small Services</Text>
+                        {quickViewService.addons.map((addon, idx) => (
+                          <View key={idx} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
+                            <Text style={{ fontSize: 13, color: activeTheme.textPrimary }}>{addon.name}</Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#05C279' }}>+₹{Number(addon.price || 0).toFixed(2)}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    {quickViewService.primaryImage ? (
+                      <View style={styles.modalSectionBox}>
+                        <Text style={[styles.modalSectionTitle, { color: activeTheme.textPrimary }]}>Service Image</Text>
+                        <Image
+                          source={{ uri: quickViewService.primaryImage }}
+                          style={{ width: '100%', height: 150, borderRadius: 10, backgroundColor: '#1F2937' }}
+                          resizeMode="cover"
+                        />
+                      </View>
+                    ) : null}
                   </ScrollView>
 
                   <View style={[styles.modalActionsFooter, { borderTopColor: activeTheme.cardBorder, flexDirection: 'row', gap: 8 }]}>
@@ -7808,52 +8554,19 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </View>
 
-              <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false}>
+              <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled={true}>
                 <View style={styles.modalForm}>
-                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Name</Text>
-                  <TextInput
-                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                    placeholder="e.g. Bike Wash (Eco)"
-                    placeholderTextColor={activeTheme.textSecondary}
-                    value={editServiceName}
-                    onChangeText={setEditServiceName}
-                  />
-
-                  {renderSubcategoryDropdown({
-                    label: 'Category / Subcategory',
-                    selectedName: editServiceSub,
-                    serviceNameHint: editServiceName,
-                    isOpen: editSubDropdownOpen,
-                    onToggle: () => setEditSubDropdownOpen((prev) => !prev),
-                    onSelect: (sub) => {
-                      setEditServiceSub(sub.name);
-                      setEditSubDropdownOpen(false);
-                    },
+                  {renderServiceFormFields({
+                    mode: 'edit',
+                    draft: editServiceDraft,
+                    setDraft: setEditServiceDraft,
+                    subDropdownOpen: editSubDropdownOpen,
+                    onToggleSubDropdown: () => setEditSubDropdownOpen((prev) => !prev),
+                    onCloseSubDropdown: () => setEditSubDropdownOpen(false),
+                    modeDropdownOpen: editModeDropdownOpen,
+                    onToggleModeDropdown: () => setEditModeDropdownOpen((prev) => !prev),
+                    onCloseModeDropdown: () => setEditModeDropdownOpen(false),
                   })}
-
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Rate (INR ₹)</Text>
-                      <TextInput
-                        style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                        placeholder="e.g. 25.00"
-                        keyboardType="numeric"
-                        placeholderTextColor={activeTheme.textSecondary}
-                        value={editServiceRate}
-                        onChangeText={setEditServiceRate}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Duration</Text>
-                      <TextInput
-                        style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                        placeholder="e.g. 60 mins"
-                        placeholderTextColor={activeTheme.textSecondary}
-                        value={editServiceDuration}
-                        onChangeText={setEditServiceDuration}
-                      />
-                    </View>
-                  </View>
 
                   {/* Status Toggle: Active vs Paused (Disabled until Admin approves) */}
                   <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary, marginTop: 4 }]}>Service Status</Text>
@@ -7924,9 +8637,10 @@ function ProviderAppContent() {
               <View style={[styles.modalActions, { marginTop: 10 }]}>
                 <TouchableOpacity
                   onPress={handleSaveEditService}
-                  style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: '#0084FF' }]}
+                  disabled={isSavingService}
+                  style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: '#0084FF', opacity: isSavingService ? 0.7 : 1 }]}
                 >
-                  <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Save Changes</Text>
+                  <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>{isSavingService ? 'Saving...' : 'Save Changes'}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -7961,6 +8675,7 @@ function ProviderAppContent() {
           visible={addServiceModalVisible}
           onRequestClose={() => {
             setAddSubDropdownOpen(false);
+            setAddModeDropdownOpen(false);
             setAddServiceModalVisible(false);
           }}
         >
@@ -7973,7 +8688,7 @@ function ProviderAppContent() {
                 {
                   backgroundColor: theme === 'dark' ? 'rgba(25, 27, 30, 0.9)' : 'rgba(255, 255, 255, 0.95)',
                   borderColor: activeTheme.cardBorder,
-                  maxHeight: SCREEN_HEIGHT * 0.85,
+                  maxHeight: SCREEN_HEIGHT * 0.88,
                 },
               ]}
             >
@@ -7981,57 +8696,32 @@ function ProviderAppContent() {
 
               <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled={true}>
                 <View style={styles.modalForm}>
-                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Service Name</Text>
-                  <TextInput
-                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                    placeholder="e.g. Car Polish, Deep Clean"
-                    placeholderTextColor={activeTheme.textSecondary}
-                    value={newServiceName}
-                    onChangeText={setNewServiceName}
-                  />
-
-                  {renderSubcategoryDropdown({
-                    label: 'Subcategory',
-                    selectedName: newServiceSub,
-                    serviceNameHint: newServiceName,
-                    isOpen: addSubDropdownOpen,
-                    onToggle: () => setAddSubDropdownOpen((prev) => !prev),
-                    onSelect: (sub) => {
-                      setNewServiceSub(sub.name);
-                      setNewServiceSubId(sub.id);
-                      setAddSubDropdownOpen(false);
-                    },
+                  {renderServiceFormFields({
+                    mode: 'add',
+                    draft: addServiceDraft,
+                    setDraft: setAddServiceDraft,
+                    subDropdownOpen: addSubDropdownOpen,
+                    onToggleSubDropdown: () => setAddSubDropdownOpen((prev) => !prev),
+                    onCloseSubDropdown: () => setAddSubDropdownOpen(false),
+                    modeDropdownOpen: addModeDropdownOpen,
+                    onToggleModeDropdown: () => setAddModeDropdownOpen((prev) => !prev),
+                    onCloseModeDropdown: () => setAddModeDropdownOpen(false),
                   })}
-
-                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Rate (INR)</Text>
-                  <TextInput
-                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                    placeholder="e.g. 15.00"
-                    keyboardType="numeric"
-                    placeholderTextColor={activeTheme.textSecondary}
-                    value={newServiceRate}
-                    onChangeText={setNewServiceRate}
-                  />
-
-                  <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Duration</Text>
-                  <TextInput
-                    style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                    placeholder="e.g. 45 mins, 1 hour"
-                    placeholderTextColor={activeTheme.textSecondary}
-                    value={newServiceDuration}
-                    onChangeText={setNewServiceDuration}
-                  />
 
                   <View style={styles.modalActions}>
                     <TouchableOpacity
                       onPress={handleAddService}
-                      style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: activeTheme.accentBtnBg }]}
+                      disabled={isSavingService}
+                      style={[styles.modalBtn, styles.modalSubmitBtn, { backgroundColor: activeTheme.accentBtnBg, opacity: isSavingService ? 0.7 : 1 }]}
                     >
-                      <Text style={[styles.modalBtnText, { color: activeTheme.accentBtnText }]}>Create</Text>
+                      <Text style={[styles.modalBtnText, { color: activeTheme.accentBtnText }]}>
+                        {isSavingService ? 'Saving...' : 'Create Service'}
+                      </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() => {
                         setAddSubDropdownOpen(false);
+                        setAddModeDropdownOpen(false);
                         setAddServiceModalVisible(false);
                       }}
                       style={[styles.modalBtn, styles.modalCancelBtn]}

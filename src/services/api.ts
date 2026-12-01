@@ -52,11 +52,24 @@ export interface ProviderBooking {
   longitude?: number;
 }
 
+export interface ServiceAddonItem {
+  id?: number;
+  name: string;
+  price: number;
+}
+
 export interface ProviderServiceItem {
   id: string;
   numericId: number;
   name: string;
   subcategory: string;
+  subcategoryId?: number;
+  description?: string;
+  worksList?: string[];
+  serviceMode?: 'offline' | 'online';
+  serviceRangeKm?: number;
+  addons?: ServiceAddonItem[];
+  primaryImage?: string | null;
   rate: string;
   duration: string;
   price: number;
@@ -544,17 +557,49 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         // Backend strictly scopes by provider_id (or owner assigned services for staff)
-        return json.data.map((s: any): ProviderServiceItem => ({
-          id: `#${s.id}`,
-          numericId: Number(s.id),
-          name: s.name,
-          subcategory: s.subcategory_name || s.category_name || 'Vehicle Service',
-          rate: `₹${Number(s.base_price).toFixed(2)}`,
-          duration: `${s.duration_minutes || 60} mins`,
-          price: Number(s.base_price) || 0,
-          isActive: s.is_active == 1,
-          approvalStatus: String(s.approval_status || 'pending').toLowerCase(),
-        }));
+        return json.data.map((s: any): ProviderServiceItem => {
+          let parsedWorks: string[] = [];
+          if (Array.isArray(s.works_list)) {
+            parsedWorks = s.works_list.map((w: any) => String(w || '').trim()).filter(Boolean);
+          } else if (typeof s.works_list === 'string' && s.works_list.trim()) {
+            try {
+              const dec = JSON.parse(s.works_list);
+              if (Array.isArray(dec)) {
+                parsedWorks = dec.map((w: any) => String(w || '').trim()).filter(Boolean);
+              }
+            } catch {
+              parsedWorks = s.works_list.split(/[\r\n,]+/).map((w: string) => w.trim()).filter(Boolean);
+            }
+          }
+          const parsedAddons: ServiceAddonItem[] = Array.isArray(s.addons)
+            ? s.addons
+                .map((a: any) => ({
+                  id: a.id ? Number(a.id) : undefined,
+                  name: String(a.name || '').trim(),
+                  price: Number(a.price) || 0,
+                }))
+                .filter((a: ServiceAddonItem) => a.name.length > 0)
+            : [];
+          const rawImg = s.primary_image ? String(s.primary_image).trim() : '';
+          return {
+            id: `#${s.id}`,
+            numericId: Number(s.id),
+            name: s.name,
+            subcategory: s.subcategory_name || s.category_name || 'Vehicle Service',
+            subcategoryId: Number(s.subcategory_id || 0) || undefined,
+            description: s.description ? String(s.description) : '',
+            worksList: parsedWorks,
+            serviceMode: String(s.service_mode || 'offline').toLowerCase() === 'online' ? 'online' : 'offline',
+            serviceRangeKm: Number(s.service_range_km) || 10,
+            addons: parsedAddons,
+            primaryImage: rawImg && !rawImg.includes('service-placeholder') ? rawImg : null,
+            rate: `₹${Number(s.base_price).toFixed(2)}`,
+            duration: `${s.duration_minutes || 60} mins`,
+            price: Number(s.base_price) || 0,
+            isActive: s.is_active == 1,
+            approvalStatus: String(s.approval_status || 'pending').toLowerCase(),
+          };
+        });
       }
     }
   } catch (e) {
@@ -652,6 +697,12 @@ export async function createProviderServiceApi(
     name: string;
     subcategory_id?: number;
     subcategory_name?: string;
+    description?: string;
+    works_list?: string | string[];
+    service_mode?: 'offline' | 'online';
+    service_range_km?: number;
+    addons?: ServiceAddonItem[];
+    image_url?: string;
     base_price: number;
     duration_minutes?: number;
   }
@@ -668,6 +719,12 @@ export async function createProviderServiceApi(
         subcategory_id: serviceData.subcategory_id || undefined,
         subcategory_name: serviceData.subcategory_name || undefined,
         name: serviceData.name,
+        description: serviceData.description || undefined,
+        works_list: serviceData.works_list || undefined,
+        service_mode: serviceData.service_mode || 'offline',
+        service_range_km: serviceData.service_range_km ?? 10,
+        addons: serviceData.addons || undefined,
+        image_url: serviceData.image_url || undefined,
         base_price: serviceData.base_price,
         duration_minutes: serviceData.duration_minutes || 60,
       }),
@@ -690,6 +747,14 @@ export async function updateProviderServiceApi(
   providerId: number,
   serviceData: {
     name: string;
+    subcategory_id?: number;
+    subcategory_name?: string;
+    description?: string;
+    works_list?: string | string[];
+    service_mode?: 'offline' | 'online';
+    service_range_km?: number;
+    addons?: ServiceAddonItem[];
+    image_url?: string;
     base_price: number;
     duration_minutes: number;
     is_active: number;
@@ -706,6 +771,14 @@ export async function updateProviderServiceApi(
         id: serviceId,
         provider_id: providerId,
         name: serviceData.name,
+        subcategory_id: serviceData.subcategory_id || undefined,
+        subcategory_name: serviceData.subcategory_name || undefined,
+        description: serviceData.description ?? undefined,
+        works_list: serviceData.works_list ?? undefined,
+        service_mode: serviceData.service_mode || undefined,
+        service_range_km: serviceData.service_range_km ?? undefined,
+        addons: serviceData.addons ?? undefined,
+        image_url: serviceData.image_url || undefined,
         base_price: serviceData.base_price,
         duration_minutes: serviceData.duration_minutes,
         is_active: serviceData.is_active,

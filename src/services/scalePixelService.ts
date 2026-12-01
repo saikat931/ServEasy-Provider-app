@@ -368,15 +368,21 @@ async function compressAndStoreImage(
  * Phone -> dealer-auth-api.php (select old photo -> compress to WebP -> delete old + store new on ServEasy Media Server -> save DB).
  */
 async function uploadSingleHopToBackend(
-  action: 'update_avatar' | 'submit_live_selfie',
-  fieldName: 'avatar' | 'selfie',
+  action: 'update_avatar' | 'submit_live_selfie' | 'upload_service_image',
+  fieldName: 'avatar' | 'selfie' | 'image',
   imageUri: string,
   providerId: number | string,
-  defaultFileName: string
+  defaultFileName: string,
+  extraParams?: Record<string, string>
 ): Promise<ScalePixelUploadResult> {
   try {
     const { mimeType } = inferMimeType(imageUri, defaultFileName);
     const endpoint = `${API_BASE_URL}/dealer-auth-api.php?action=${action}&provider_id=${providerId}`;
+    const cleanParams: Record<string, string> = {
+      action,
+      provider_id: String(providerId),
+      ...(extraParams || {}),
+    };
 
     let rawBody = '';
     if (Platform.OS !== 'web' && FileSystem.uploadAsync) {
@@ -389,16 +395,12 @@ async function uploadSingleHopToBackend(
           Accept: 'application/json',
           'X-Provider-Id': String(providerId),
         },
-        parameters: {
-          action,
-          provider_id: String(providerId),
-        },
+        parameters: cleanParams,
       });
       rawBody = uploadResponse?.body || '';
     } else {
       const fd = new FormData();
-      fd.append('action', action);
-      fd.append('provider_id', String(providerId));
+      Object.entries(cleanParams).forEach(([k, v]) => fd.append(k, v));
       if (Platform.OS === 'web') {
         const fileRes = await fetch(imageUri);
         const blob = await fileRes.blob();
@@ -416,7 +418,7 @@ async function uploadSingleHopToBackend(
 
     if (rawBody) {
       const json = safeJsonParse(rawBody);
-      const savedUrl = json.avatar_url || json.selfie_url;
+      const savedUrl = json.avatar_url || json.selfie_url || json.image_url;
       if (json.status === 'success' && savedUrl) {
         return {
           success: true,
@@ -439,6 +441,25 @@ async function uploadSingleHopToBackend(
       message: err?.message || 'Network error while uploading photo',
     };
   }
+}
+
+/**
+ * Single-hop Service Photo upload:
+ * Backend compresses to WebP -> deletes previous image (if replaceUrl provided) -> stores in uploads/services/ on ServEasy Media Server.
+ */
+export async function uploadProviderServiceImageToMediaServer(
+  imageUri: string,
+  providerId: number | string,
+  replaceUrl?: string
+): Promise<ScalePixelUploadResult> {
+  return uploadSingleHopToBackend(
+    'upload_service_image',
+    'image',
+    imageUri,
+    providerId,
+    `service_${providerId}.jpg`,
+    replaceUrl ? { replace_url: replaceUrl } : undefined
+  );
 }
 
 /**
