@@ -49,6 +49,11 @@ function inferMimeType(imageUri: string, defaultFileName: string): { mimeType: s
   return { mimeType: 'image/jpeg', ext: 'jpg' };
 }
 
+function safeJsonParse(raw: string): any {
+  const cleaned = raw.replace(/^\uFEFF/, '').trim();
+  return JSON.parse(cleaned);
+}
+
 function normalizeScalePixelUrl(url: string): string {
   if (url.startsWith('http://scalepixel.onrender.com')) {
     return url.replace('http://', 'https://');
@@ -94,7 +99,7 @@ async function compressWithScalePixel(
       );
 
       if (uploadResponse?.body) {
-        const json = JSON.parse(uploadResponse.body);
+        const json = safeJsonParse(uploadResponse.body);
         if (json.status === 'success' && json.data?.download_url) {
           return {
             downloadUrl: normalizeScalePixelUrl(json.data.download_url),
@@ -143,7 +148,7 @@ async function compressWithScalePixel(
           body: bodyParams.toString(),
         });
 
-        const json = await res.json();
+        const json = safeJsonParse(await res.text());
         if (json.status === 'success' && json.data?.download_url) {
           return {
             downloadUrl: normalizeScalePixelUrl(json.data.download_url),
@@ -195,7 +200,7 @@ async function uploadToServEasyMediaServer(
       );
 
       if (uploadResponse?.body) {
-        const json = JSON.parse(uploadResponse.body);
+        const json = safeJsonParse(uploadResponse.body);
         if (json.status === 'success' && json.full_url) {
           let fullUrl = String(json.full_url);
           if (fullUrl.startsWith('http://growing-darkgreen-herring-66.hostingersite.com')) {
@@ -239,7 +244,7 @@ async function uploadToServEasyMediaServer(
     headers: { Accept: 'application/json' },
     body: formData,
   });
-  const json = await res.json();
+  const json = safeJsonParse(await res.text());
   if (json.status === 'success' && json.full_url) {
     let fullUrl = String(json.full_url);
     if (fullUrl.startsWith('http://growing-darkgreen-herring-66.hostingersite.com')) {
