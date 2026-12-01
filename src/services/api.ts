@@ -535,9 +535,8 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
     if (res.ok) {
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        // Strict provider isolation: ONLY return services where provider_id matches this provider
-        const filtered = json.data.filter((item: any) => Number(item.provider_id) === Number(providerId));
-        return filtered.map((s: any): ProviderServiceItem => ({
+        // Backend strictly scopes by provider_id (or owner assigned services for staff)
+        return json.data.map((s: any): ProviderServiceItem => ({
           id: `#${s.id}`,
           numericId: Number(s.id),
           name: s.name,
@@ -546,7 +545,7 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
           duration: `${s.duration_minutes || 60} mins`,
           price: Number(s.base_price) || 0,
           isActive: s.is_active == 1,
-          approvalStatus: s.approval_status || 'approved',
+          approvalStatus: String(s.approval_status || 'pending').toLowerCase(),
         }));
       }
     }
@@ -602,6 +601,7 @@ export async function createProviderServiceApi(
       body: JSON.stringify({
         provider_id: providerId,
         subcategory_id: serviceData.subcategory_id || 1,
+        subcategory_name: serviceData.subcategory_name || undefined,
         name: serviceData.name,
         base_price: serviceData.base_price,
         duration_minutes: serviceData.duration_minutes || 60,
@@ -609,11 +609,80 @@ export async function createProviderServiceApi(
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success) {
-      return { success: true, message: json?.message || 'Service created successfully!', service: json?.data };
+      return { success: true, message: json?.message || 'Service submitted for Admin approval!', service: json?.data };
     }
     return { success: false, message: json?.message || 'Failed to create service' };
   } catch (e) {
     return { success: false, message: 'Network error creating service' };
+  }
+}
+
+/**
+ * Update an existing service in serveasy-services
+ */
+export async function updateProviderServiceApi(
+  serviceId: number,
+  providerId: number,
+  serviceData: {
+    name: string;
+    base_price: number;
+    duration_minutes: number;
+    is_active: number;
+  }
+): Promise<{ success: boolean; message: string }> {
+  if (!providerId || !serviceId) return { success: false, message: 'Service ID and Provider ID required' };
+  try {
+    const authHeaders = await getAuthHeaders(providerId);
+    authHeaders['Content-Type'] = 'application/json';
+    const res = await fetch(`${API_BASE_URL}/services.php`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: JSON.stringify({
+        id: serviceId,
+        provider_id: providerId,
+        name: serviceData.name,
+        base_price: serviceData.base_price,
+        duration_minutes: serviceData.duration_minutes,
+        is_active: serviceData.is_active,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && (json?.success || json?.status === 'success')) {
+      return { success: true, message: json?.message || 'Service updated successfully!' };
+    }
+    return { success: false, message: json?.message || 'Failed to update service' };
+  } catch (e) {
+    return { success: false, message: 'Network error updating service' };
+  }
+}
+
+/**
+ * Delete a service (pending, rejected, or approved without active bookings) from serveasy-services
+ */
+export async function deleteProviderServiceApi(
+  serviceId: number,
+  providerId: number
+): Promise<{ success: boolean; message: string }> {
+  if (!providerId || !serviceId) return { success: false, message: 'Service ID and Provider ID required' };
+  try {
+    const authHeaders = await getAuthHeaders(providerId);
+    authHeaders['Content-Type'] = 'application/json';
+    const res = await fetch(`${API_BASE_URL}/services.php?id=${serviceId}&provider_id=${providerId}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'delete',
+        id: serviceId,
+        provider_id: providerId,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && (json?.success || json?.status === 'success')) {
+      return { success: true, message: json?.message || 'Service deleted successfully!' };
+    }
+    return { success: false, message: json?.message || 'Failed to delete service' };
+  } catch (e) {
+    return { success: false, message: 'Network error deleting service' };
   }
 }
 

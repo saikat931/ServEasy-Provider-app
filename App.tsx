@@ -70,6 +70,8 @@ import {
   payProviderServiceChargeApi,
   getProviderServiceChargesApi,
   createProviderServiceApi,
+  updateProviderServiceApi,
+  deleteProviderServiceApi,
   updateProviderLiveLocationApi,
   fetchProviderLiveLocationApi,
   updateProviderAvatarApi,
@@ -2156,6 +2158,35 @@ function ProviderAppContent() {
     }
   };
 
+  const getServiceApprovalMeta = (approvalStatus?: string) => {
+    const norm = (approvalStatus || 'pending').toLowerCase();
+    if (norm === 'approved') {
+      return {
+        label: 'Approved',
+        bg: 'rgba(48, 209, 88, 0.14)',
+        border: 'rgba(48, 209, 88, 0.35)',
+        color: '#30D158',
+        icon: 'check-decagram' as const,
+      };
+    }
+    if (norm === 'rejected') {
+      return {
+        label: 'Rejected',
+        bg: 'rgba(255, 69, 58, 0.14)',
+        border: 'rgba(255, 69, 58, 0.35)',
+        color: '#FF453A',
+        icon: 'close-circle' as const,
+      };
+    }
+    return {
+      label: 'Pending Approval',
+      bg: 'rgba(255, 193, 7, 0.16)',
+      border: 'rgba(255, 193, 7, 0.40)',
+      color: '#F59E0B',
+      icon: 'clock-outline' as const,
+    };
+  };
+
   const handleAddService = async () => {
     if (!newServiceName || !newServiceSub || !newServiceRate || !newServiceDuration) {
       Alert.alert('Missing Info', 'Please fill in all service details.');
@@ -2163,17 +2194,18 @@ function ProviderAppContent() {
     }
     const priceNum = parseFloat(newServiceRate) || 0;
     const durNum = parseInt(newServiceDuration) || 60;
-    const idNum = Math.floor(100 + Math.random() * 900);
+    const tempIdNum = Math.floor(100 + Math.random() * 900);
+    const tempId = `#${tempIdNum}`;
     const newService: ProviderServiceItem = {
-      id: `#${idNum}`,
-      numericId: idNum,
+      id: tempId,
+      numericId: tempIdNum,
       name: newServiceName.trim(),
       subcategory: newServiceSub.trim(),
       rate: `₹${priceNum.toFixed(2)}`,
-      duration: newServiceDuration.trim(),
+      duration: `${durNum} mins`,
       price: priceNum,
-      isActive: true,
-      approvalStatus: 'approved',
+      isActive: false,
+      approvalStatus: 'pending',
     };
     setServices((prev) => [newService, ...prev]);
     setNewServiceName('');
@@ -2184,31 +2216,61 @@ function ProviderAppContent() {
 
     if (activeProviderId) {
       try {
-        await createProviderServiceApi(activeProviderId, {
+        const res = await createProviderServiceApi(activeProviderId, {
           name: newService.name,
           base_price: priceNum,
           duration_minutes: durNum,
           subcategory_name: newService.subcategory,
         });
+        if (!res.success) {
+          setServices((prev) => prev.filter((s) => s.id !== tempId));
+          Alert.alert('Could Not Add Service', res.message || 'Please check your profile verification status.');
+          return;
+        }
         loadLiveData(false);
+        Alert.alert('Submitted for Approval', 'Your service has been added and is pending Admin approval before going live.');
       } catch (e) {
-        // Local state preserved
+        setServices((prev) => prev.filter((s) => s.id !== tempId));
+        Alert.alert('Error', 'Network error while adding service.');
       }
     }
-    Alert.alert('Success', 'New service added successfully!');
   };
 
-  const handleDeleteService = (id: string) => {
-    Alert.alert('Confirm Delete', 'Are you sure you want to delete this service?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          setServices(services.filter((s) => s.id !== id));
+  const handleDeleteService = (target: ProviderServiceItem | string) => {
+    const item = typeof target === 'string' ? services.find((s) => s.id === target) : target;
+    const targetId = typeof target === 'string' ? target : target.id;
+    const numericId = item?.numericId || Number(String(targetId).replace(/[^0-9]/g, ''));
+
+    Alert.alert(
+      'Delete Service',
+      `Are you sure you want to delete "${item?.name || 'this service'}"? This action cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            if (!activeProviderId || !numericId) {
+              setServices((prev) => prev.filter((s) => s.id !== targetId));
+              return;
+            }
+            const res = await deleteProviderServiceApi(numericId, activeProviderId);
+            if (res.success) {
+              setServices((prev) => prev.filter((s) => s.id !== targetId));
+              setLiveToast({
+                id: Date.now(),
+                title: 'Service Deleted',
+                message: res.message || 'Service removed successfully.',
+                type: 'success',
+              });
+              loadLiveData(false);
+            } else {
+              Alert.alert('Delete Failed', res.message || 'Could not delete this service.');
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   const handleOpenEditService = (service: ProviderServiceItem) => {
@@ -2218,10 +2280,10 @@ function ProviderAppContent() {
     const rawRate = service.rate ? service.rate.replace(/[^0-9.]/g, '') : String(service.price || '');
     setEditServiceRate(rawRate);
     setEditServiceDuration(service.duration);
-    setEditServiceIsActive(service.isActive !== false);
+    setEditServiceIsActive(service.isActive !== false && (service.approvalStatus || '').toLowerCase() === 'approved');
   };
 
-  const handleSaveEditService = () => {
+  const handleSaveEditService = async () => {
     if (!editingService) return;
     if (!editServiceName.trim() || !editServiceSub.trim() || !editServiceRate.trim() || !editServiceDuration.trim()) {
       Alert.alert('Missing Info', 'Please fill in all service details.');
@@ -2229,6 +2291,23 @@ function ProviderAppContent() {
     }
 
     const priceNum = parseFloat(editServiceRate) || 0;
+    const durNum = parseInt(editServiceDuration) || 60;
+    const isApproved = (editingService.approvalStatus || '').toLowerCase() === 'approved';
+    const nextIsActive = isApproved ? editServiceIsActive : false;
+
+    if (activeProviderId && editingService.numericId) {
+      const res = await updateProviderServiceApi(editingService.numericId, activeProviderId, {
+        name: editServiceName.trim(),
+        base_price: priceNum,
+        duration_minutes: durNum,
+        is_active: nextIsActive ? 1 : 0,
+      });
+      if (!res.success) {
+        Alert.alert('Update Failed', res.message || 'Could not update service details.');
+        return;
+      }
+    }
+
     const updatedServices = services.map((s) => {
       if (s.id === editingService.id) {
         return {
@@ -2238,7 +2317,7 @@ function ProviderAppContent() {
           rate: `₹${priceNum.toFixed(2)}`,
           duration: editServiceDuration.trim(),
           price: priceNum,
-          isActive: editServiceIsActive,
+          isActive: nextIsActive,
         };
       }
       return s;
@@ -2246,6 +2325,7 @@ function ProviderAppContent() {
 
     setServices(updatedServices);
     setEditingService(null);
+    loadLiveData(false);
     Alert.alert('Service Updated', `"${editServiceName.trim()}" details have been updated.`);
   };
 
@@ -5716,82 +5796,118 @@ function ProviderAppContent() {
                       </GlassCard>
                     ) : (
                       <View style={styles.servicesGrid}>
-                        {services.map((item) => (
-                          <GlassCard
-                            key={item.id}
-                            theme={theme}
-                            style={[styles.serviceDetailCard, isMobile && styles.serviceDetailCardMobile]}
-                            intensity={activeTheme.glassIntensity}
-                          >
-                            <TouchableOpacity
-                              activeOpacity={0.85}
-                              onPress={() => setQuickViewService(item)}
-                              style={{ flex: 1 }}
+                        {services.map((item) => {
+                          const appMeta = getServiceApprovalMeta(item.approvalStatus);
+                          return (
+                            <GlassCard
+                              key={item.id}
+                              theme={theme}
+                              style={[styles.serviceDetailCard, isMobile && styles.serviceDetailCardMobile]}
+                              intensity={activeTheme.glassIntensity}
                             >
-                              <View style={styles.serviceDetailHeader}>
-                                <View style={styles.serviceDetailIconContainer}>
-                                  <MaterialCommunityIcons
-                                    name={getServiceIcon(item.name, item.subcategory)}
-                                    size={22}
-                                    color={activeTheme.iconColor}
-                                  />
-                                </View>
-                                <View style={[styles.serviceIdPill, { backgroundColor: activeTheme.tableHeaderBg }]}>
-                                  <Text style={[styles.serviceDetailId, { color: activeTheme.textSecondary }]} numberOfLines={1}>
-                                    {item.id}
-                                  </Text>
-                                </View>
-                              </View>
-
-                              <Text style={[styles.serviceDetailName, { color: activeTheme.textPrimary }]} numberOfLines={1}>
-                                {item.name}
-                              </Text>
-                              <Text style={[styles.serviceDetailSub, { color: activeTheme.textSecondary }]} numberOfLines={1}>
-                                {item.subcategory}
-                              </Text>
-
-                              <View style={[styles.serviceDetailMetaRow, { borderTopColor: activeTheme.cardBorder }]}>
-                                <View style={{ flex: 1 }}>
-                                  <Text style={styles.metaLabel}>RATE</Text>
-                                  <Text style={[styles.metaValue, { color: '#30D158' }]} numberOfLines={1}>
-                                    {item.rate}
-                                  </Text>
-                                </View>
-                                <View style={{ alignItems: 'flex-end' }}>
-                                  <Text style={styles.metaLabel}>DURATION</Text>
-                                  <Text style={[styles.metaValue, { color: activeTheme.textPrimary }]} numberOfLines={1}>
-                                    {item.duration}
-                                  </Text>
-                                </View>
-                              </View>
-                            </TouchableOpacity>
-
-                            {/* Quick View and Edit Action Buttons */}
-                            <View style={styles.serviceCardActionRow}>
                               <TouchableOpacity
+                                activeOpacity={0.85}
                                 onPress={() => setQuickViewService(item)}
-                                style={[
-                                  styles.serviceQuickViewBtn,
-                                  { backgroundColor: activeTheme.activeNavBg, borderColor: activeTheme.cardBorder },
-                                ]}
+                                style={{ flex: 1 }}
                               >
-                                <MaterialCommunityIcons name="eye-outline" size={13} color={activeTheme.activeNavText} />
-                                <Text style={[styles.serviceQuickViewBtnText, { color: activeTheme.activeNavText }]}>
-                                  View
+                                <View style={styles.serviceDetailHeader}>
+                                  <View style={styles.serviceDetailIconContainer}>
+                                    <MaterialCommunityIcons
+                                      name={getServiceIcon(item.name, item.subcategory)}
+                                      size={22}
+                                      color={activeTheme.iconColor}
+                                    />
+                                  </View>
+                                  <View style={[styles.serviceIdPill, { backgroundColor: activeTheme.tableHeaderBg }]}>
+                                    <Text style={[styles.serviceDetailId, { color: activeTheme.textSecondary }]} numberOfLines={1}>
+                                      {item.id}
+                                    </Text>
+                                  </View>
+                                </View>
+
+                                {/* Approval Status Badge */}
+                                <View
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    alignSelf: 'flex-start',
+                                    backgroundColor: appMeta.bg,
+                                    borderColor: appMeta.border,
+                                    borderWidth: 1,
+                                    borderRadius: 6,
+                                    paddingHorizontal: 6,
+                                    paddingVertical: 2,
+                                    marginBottom: 6,
+                                    gap: 4,
+                                  }}
+                                >
+                                  <MaterialCommunityIcons name={appMeta.icon} size={11} color={appMeta.color} />
+                                  <Text style={{ fontSize: 10, fontWeight: '800', color: appMeta.color }} numberOfLines={1}>
+                                    {appMeta.label}
+                                  </Text>
+                                </View>
+
+                                <Text style={[styles.serviceDetailName, { color: activeTheme.textPrimary }]} numberOfLines={1}>
+                                  {item.name}
                                 </Text>
+                                <Text style={[styles.serviceDetailSub, { color: activeTheme.textSecondary }]} numberOfLines={1}>
+                                  {item.subcategory}
+                                </Text>
+
+                                <View style={[styles.serviceDetailMetaRow, { borderTopColor: activeTheme.cardBorder }]}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.metaLabel}>RATE</Text>
+                                    <Text style={[styles.metaValue, { color: '#30D158' }]} numberOfLines={1}>
+                                      {item.rate}
+                                    </Text>
+                                  </View>
+                                  <View style={{ alignItems: 'flex-end' }}>
+                                    <Text style={styles.metaLabel}>DURATION</Text>
+                                    <Text style={[styles.metaValue, { color: activeTheme.textPrimary }]} numberOfLines={1}>
+                                      {item.duration}
+                                    </Text>
+                                  </View>
+                                </View>
                               </TouchableOpacity>
 
-                              {providerRole !== 'staff' && (
+                              {/* Quick View, Edit, and Delete Action Buttons */}
+                              <View style={styles.serviceCardActionRow}>
                                 <TouchableOpacity
-                                  onPress={() => handleOpenEditService(item)}
-                                  style={styles.serviceCardEditBtnCompact}
+                                  onPress={() => setQuickViewService(item)}
+                                  style={[
+                                    styles.serviceQuickViewBtn,
+                                    { backgroundColor: activeTheme.activeNavBg, borderColor: activeTheme.cardBorder },
+                                  ]}
                                 >
-                                  <MaterialCommunityIcons name="pencil-outline" size={14} color="#0084FF" />
+                                  <MaterialCommunityIcons name="eye-outline" size={13} color={activeTheme.activeNavText} />
+                                  <Text style={[styles.serviceQuickViewBtnText, { color: activeTheme.activeNavText }]}>
+                                    View
+                                  </Text>
                                 </TouchableOpacity>
-                              )}
-                            </View>
-                          </GlassCard>
-                        ))}
+
+                                {providerRole !== 'staff' && (
+                                  <>
+                                    <TouchableOpacity
+                                      onPress={() => handleOpenEditService(item)}
+                                      style={styles.serviceCardEditBtnCompact}
+                                    >
+                                      <MaterialCommunityIcons name="pencil-outline" size={14} color="#0084FF" />
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                      onPress={() => handleDeleteService(item)}
+                                      style={[
+                                        styles.serviceCardEditBtnCompact,
+                                        { backgroundColor: 'rgba(255, 69, 58, 0.12)', borderColor: 'rgba(255, 69, 58, 0.35)' },
+                                      ]}
+                                    >
+                                      <MaterialCommunityIcons name="trash-can-outline" size={14} color="#FF453A" />
+                                    </TouchableOpacity>
+                                  </>
+                                )}
+                              </View>
+                            </GlassCard>
+                          );
+                        })}
                       </View>
                     )}
                   </View>
@@ -7405,12 +7521,17 @@ function ProviderAppContent() {
                         </View>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={[styles.modalSectionLabel, { color: activeTheme.textSecondary }]}>STATUS</Text>
-                        <View style={[styles.bookingStatusBadge, { backgroundColor: 'rgba(48, 209, 88, 0.15)', marginTop: 4 }]}>
-                          <Text style={[styles.bookingStatusText, { color: '#30D158' }]}>
-                            {quickViewService.approvalStatus ? quickViewService.approvalStatus.toUpperCase() : 'ACTIVE'}
-                          </Text>
-                        </View>
+                        <Text style={[styles.modalSectionLabel, { color: activeTheme.textSecondary }]}>ADMIN APPROVAL</Text>
+                        {(() => {
+                          const qMeta = getServiceApprovalMeta(quickViewService.approvalStatus);
+                          return (
+                            <View style={[styles.bookingStatusBadge, { backgroundColor: qMeta.bg, borderColor: qMeta.border, borderWidth: 1, marginTop: 4 }]}>
+                              <Text style={[styles.bookingStatusText, { color: qMeta.color }]}>
+                                {qMeta.label.toUpperCase()}
+                              </Text>
+                            </View>
+                          );
+                        })()}
                       </View>
                     </View>
 
@@ -7448,28 +7569,32 @@ function ProviderAppContent() {
                   </ScrollView>
 
                   <View style={[styles.modalActionsFooter, { borderTopColor: activeTheme.cardBorder, flexDirection: 'row', gap: 8 }]}>
-                    <TouchableOpacity
-                      onPress={() => {
-                        const item = quickViewService;
-                        setQuickViewService(null);
-                        handleOpenEditService(item);
-                      }}
-                      style={[styles.modalFullBtn, { flex: 1.2, backgroundColor: '#0084FF' }]}
-                    >
-                      <MaterialCommunityIcons name="pencil-outline" size={15} color="#FFFFFF" />
-                      <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13, marginLeft: 6 }}>Edit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => {
-                        const sId = quickViewService.id;
-                        setQuickViewService(null);
-                        handleDeleteService(sId);
-                      }}
-                      style={[styles.modalFullBtn, { flex: 1, backgroundColor: 'rgba(255, 69, 58, 0.15)', borderColor: '#FF453A', borderWidth: 1 }]}
-                    >
-                      <MaterialCommunityIcons name="trash-can-outline" size={15} color="#FF453A" />
-                      <Text style={{ color: '#FF453A', fontWeight: '700', fontSize: 13, marginLeft: 6 }}>Delete</Text>
-                    </TouchableOpacity>
+                    {providerRole !== 'staff' && (
+                      <>
+                        <TouchableOpacity
+                          onPress={() => {
+                            const item = quickViewService;
+                            setQuickViewService(null);
+                            handleOpenEditService(item);
+                          }}
+                          style={[styles.modalFullBtn, { flex: 1.2, backgroundColor: '#0084FF' }]}
+                        >
+                          <MaterialCommunityIcons name="pencil-outline" size={15} color="#FFFFFF" />
+                          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 13, marginLeft: 6 }}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            const item = quickViewService;
+                            setQuickViewService(null);
+                            handleDeleteService(item);
+                          }}
+                          style={[styles.modalFullBtn, { flex: 1, backgroundColor: 'rgba(255, 69, 58, 0.15)', borderColor: '#FF453A', borderWidth: 1 }]}
+                        >
+                          <MaterialCommunityIcons name="trash-can-outline" size={15} color="#FF453A" />
+                          <Text style={{ color: '#FF453A', fontWeight: '700', fontSize: 13, marginLeft: 6 }}>Delete</Text>
+                        </TouchableOpacity>
+                      </>
+                    )}
                     <TouchableOpacity
                       onPress={() => setQuickViewService(null)}
                       style={[styles.modalFullBtn, { flex: 0.8, backgroundColor: activeTheme.tableHeaderBg }]}
@@ -7612,59 +7737,69 @@ function ProviderAppContent() {
                     </View>
                   </View>
 
-                  {/* Status Toggle: Active vs Paused */}
+                  {/* Status Toggle: Active vs Paused (Disabled until Admin approves) */}
                   <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary, marginTop: 4 }]}>Service Status</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
-                    <TouchableOpacity
-                      onPress={() => setEditServiceIsActive(true)}
-                      style={{
-                        flex: 1,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        paddingVertical: 8,
-                        borderRadius: 8,
-                        backgroundColor: editServiceIsActive ? 'rgba(48, 209, 88, 0.15)' : activeTheme.tableHeaderBg,
-                        borderWidth: 1,
-                        borderColor: editServiceIsActive ? '#30D158' : activeTheme.cardBorder,
-                        gap: 6,
-                      }}
-                    >
-                      <MaterialCommunityIcons
-                        name="check-circle"
-                        size={15}
-                        color={editServiceIsActive ? '#30D158' : activeTheme.textSecondary}
-                      />
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: editServiceIsActive ? '#30D158' : activeTheme.textSecondary }}>
-                        Active
+                  {(editingService?.approvalStatus || 'pending').toLowerCase() !== 'approved' ? (
+                    <View style={{ padding: 10, borderRadius: 8, backgroundColor: 'rgba(255, 193, 7, 0.12)', borderWidth: 1, borderColor: 'rgba(255, 193, 7, 0.35)', marginBottom: 14 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#F59E0B' }}>
+                        {((editingService?.approvalStatus || '').toLowerCase() === 'rejected')
+                          ? 'Service was rejected by Admin and cannot go live.'
+                          : 'Waiting for Admin approval before this service can be made Active.'}
                       </Text>
-                    </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+                      <TouchableOpacity
+                        onPress={() => setEditServiceIsActive(true)}
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 8,
+                          borderRadius: 8,
+                          backgroundColor: editServiceIsActive ? 'rgba(48, 209, 88, 0.15)' : activeTheme.tableHeaderBg,
+                          borderWidth: 1,
+                          borderColor: editServiceIsActive ? '#30D158' : activeTheme.cardBorder,
+                          gap: 6,
+                        }}
+                      >
+                        <MaterialCommunityIcons
+                          name="check-circle"
+                          size={15}
+                          color={editServiceIsActive ? '#30D158' : activeTheme.textSecondary}
+                        />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: editServiceIsActive ? '#30D158' : activeTheme.textSecondary }}>
+                          Active
+                        </Text>
+                      </TouchableOpacity>
 
-                    <TouchableOpacity
-                      onPress={() => setEditServiceIsActive(false)}
-                      style={{
-                        flex: 1,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        paddingVertical: 8,
-                        borderRadius: 8,
-                        backgroundColor: !editServiceIsActive ? 'rgba(255, 69, 58, 0.15)' : activeTheme.tableHeaderBg,
-                        borderWidth: 1,
-                        borderColor: !editServiceIsActive ? '#FF453A' : activeTheme.cardBorder,
-                        gap: 6,
-                      }}
-                    >
-                      <MaterialCommunityIcons
-                        name="pause-circle"
-                        size={15}
-                        color={!editServiceIsActive ? '#FF453A' : activeTheme.textSecondary}
-                      />
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: !editServiceIsActive ? '#FF453A' : activeTheme.textSecondary }}>
-                        Paused
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                      <TouchableOpacity
+                        onPress={() => setEditServiceIsActive(false)}
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          paddingVertical: 8,
+                          borderRadius: 8,
+                          backgroundColor: !editServiceIsActive ? 'rgba(255, 69, 58, 0.15)' : activeTheme.tableHeaderBg,
+                          borderWidth: 1,
+                          borderColor: !editServiceIsActive ? '#FF453A' : activeTheme.cardBorder,
+                          gap: 6,
+                        }}
+                      >
+                        <MaterialCommunityIcons
+                          name="pause-circle"
+                          size={15}
+                          color={!editServiceIsActive ? '#FF453A' : activeTheme.textSecondary}
+                        />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: !editServiceIsActive ? '#FF453A' : activeTheme.textSecondary }}>
+                          Paused
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
               </ScrollView>
 
@@ -7679,9 +7814,9 @@ function ProviderAppContent() {
                 <TouchableOpacity
                   onPress={() => {
                     if (editingService) {
-                      const sId = editingService.id;
+                      const targetItem = editingService;
                       setEditingService(null);
-                      handleDeleteService(sId);
+                      handleDeleteService(targetItem);
                     }
                   }}
                   style={[styles.modalBtn, { backgroundColor: 'rgba(255, 69, 58, 0.15)', borderColor: '#FF453A', borderWidth: 1 }]}
