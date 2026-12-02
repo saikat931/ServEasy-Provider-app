@@ -31,7 +31,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Import our custom reusable components
 import { GlassCard } from './src/components/GlassCard';
-import { KeyboardView } from './src/components/KeyboardView';
+import { KeyboardView, useKeyboardVisible } from './src/components/KeyboardView';
 import { Splash } from './src/components/Splash';
 import { ProviderAuthModal } from './src/components/ProviderAuthModal';
 import { RingtoneSettingsModal } from './src/components/RingtoneSettingsModal';
@@ -198,6 +198,7 @@ function ProviderAppContent() {
 
   // Theme Toggle: 'dark' (Pure Dark Theme) or 'light' (Bright Blue & White Theme)
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const isKeyboardVisible = useKeyboardVisible();
 
   // Sidebar state: collapsed or expanded (only used on tablet/desktop)
   const [sidebarExpanded, setSidebarExpanded] = useState(true);
@@ -7001,8 +7002,8 @@ function ProviderAppContent() {
             </ScrollView>
           </View>
 
-          {/* FLOATING BOTTOM NAVIGATION TAB BAR (Only shown on mobile phones) */}
-          {isMobile && (
+          {/* FLOATING BOTTOM NAVIGATION TAB BAR (Only shown on mobile phones when keyboard is hidden) */}
+          {isMobile && !isKeyboardVisible && (
             <GlassWrapper
               intensity={activeTheme.glassIntensity}
               tint={theme === 'dark' ? 'dark' : 'light'}
