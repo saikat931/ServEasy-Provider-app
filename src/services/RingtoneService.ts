@@ -31,7 +31,9 @@ class RingtoneServiceManager {
   private isAudioModeConfigured: boolean = false;
   private ringSessionToken: number = 0;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private autoStopTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSettings: RingtoneSettings | null = null;
+  private static readonly LIVE_RING_DURATION_MS = 30000;
 
   /**
    * Configure global audio mode once to allow playback in silent mode,
@@ -83,6 +85,13 @@ class RingtoneServiceManager {
     }
   }
 
+  private clearAutoStop(): void {
+    if (this.autoStopTimer) {
+      clearTimeout(this.autoStopTimer);
+      this.autoStopTimer = null;
+    }
+  }
+
   /**
    * Keep ringing active continuously across transient Android audio-focus interruptions
    * until stopRinging() is explicitly called.
@@ -114,12 +123,13 @@ class RingtoneServiceManager {
   }
 
   /**
-   * Start ringing for an incoming booking request.
-   * Looping continues until accept, reject, expire, cancel, mute, offline, or logout occurs.
+   * Start ringing for an incoming booking request for up to 30 seconds
+   * (matching the customer live confirmation window), or until accepted/declined/muted.
    *
    * @param bookingId Unique ID of the incoming booking
+   * @param onTimeout Optional callback invoked when the 30s ring duration completes
    */
-  public async startRinging(bookingId: number | string): Promise<boolean> {
+  public async startRinging(bookingId: number | string, onTimeout?: () => void): Promise<boolean> {
     // Prevent duplicate audio players for the same incoming booking event, but resume if paused
     if (this.isRingingNow && this.activeBookingId === bookingId) {
       try {
@@ -180,7 +190,15 @@ class RingtoneServiceManager {
       }
 
       this.startWatchdog(bookingId, token);
-      console.log(`[RingtoneService] Started ringing alert for booking #${bookingId}`);
+      this.clearAutoStop();
+      this.autoStopTimer = setTimeout(() => {
+        if (this.isRingingNow && this.ringSessionToken === token && this.activeBookingId === bookingId) {
+          console.log(`[RingtoneService] 30s live ring window ended for booking #${bookingId}`);
+          this.stopRinging();
+          onTimeout?.();
+        }
+      }, RingtoneServiceManager.LIVE_RING_DURATION_MS);
+      console.log(`[RingtoneService] Started 30s ringing alert for booking #${bookingId}`);
       return true;
     } catch (err) {
       console.error('[RingtoneService] Failed to start ringtone:', err);
@@ -194,6 +212,7 @@ class RingtoneServiceManager {
   public stopRinging(): void {
     this.ringSessionToken++;
     this.clearWatchdog();
+    this.clearAutoStop();
     this.activeSettings = null;
     if (this.player) {
       try {

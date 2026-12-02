@@ -790,7 +790,10 @@ function ProviderAppContent() {
       activeRingingBookingIdRef.current = bId;
 
       try {
-        RingtoneService.startRinging(bId);
+        RingtoneService.startRinging(bId, () => {
+          mutedBookingIdsRef.current.add(bId);
+          activeRingingBookingIdRef.current = null;
+        });
       } catch (rErr) {
         console.warn('Ringtone error:', rErr);
       }
@@ -842,7 +845,10 @@ function ProviderAppContent() {
       const bId = Number(activeUnmuted.numericId);
       activeRingingBookingIdRef.current = bId;
       if (!RingtoneService.isRinging()) {
-        RingtoneService.startRinging(bId);
+        RingtoneService.startRinging(bId, () => {
+          mutedBookingIdsRef.current.add(bId);
+          activeRingingBookingIdRef.current = null;
+        });
       }
 
       if (!handledBookingIdsRef.current.has(bId)) {
