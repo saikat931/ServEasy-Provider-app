@@ -1060,6 +1060,10 @@ function ProviderAppContent() {
               if (ev.event_name === 'booking.created') {
                 if (bId) {
                   knownBookingIdsRef.current.add(bId);
+                  if ((ev.payload as any)?.reapplied) {
+                    mutedBookingIdsRef.current.delete(bId);
+                    handledBookingIdsRef.current.delete(bId);
+                  }
                   if (isOnDutyRef.current && providerRoleRef.current !== 'staff') {
                     triggerIncomingBookingAlert(bId, bNumber, ev.payload?.customer_name || 'Customer');
                     triggeredLiveRing = true;
