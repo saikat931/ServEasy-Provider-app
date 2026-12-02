@@ -31,6 +31,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Import our custom reusable components
 import { GlassCard } from './src/components/GlassCard';
+import { KeyboardView } from './src/components/KeyboardView';
 import { Splash } from './src/components/Splash';
 import { ProviderAuthModal } from './src/components/ProviderAuthModal';
 import { RingtoneSettingsModal } from './src/components/RingtoneSettingsModal';
@@ -6289,7 +6290,7 @@ function ProviderAppContent() {
   };
 
   return (
-    <View style={styles.appContainer}>
+    <KeyboardView style={styles.appContainer}>
         {/* Fullscreen Gradient Background */}
         <LinearGradient colors={activeTheme.gradientColors} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} />
 
@@ -6685,6 +6686,7 @@ function ProviderAppContent() {
             <ScrollView
               style={styles.scrollContent}
               contentContainerStyle={styles.scrollContentContainer}
+              keyboardShouldPersistTaps="handled"
               refreshControl={
                 <RefreshControl
                   refreshing={refreshing}
@@ -8037,7 +8039,7 @@ function ProviderAppContent() {
           visible={bankModalVisible}
           onRequestClose={() => setBankModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardView style={styles.modalOverlay}>
             <GlassWrapper
               intensity={30}
               tint={theme === 'dark' ? 'dark' : 'light'}
@@ -8051,7 +8053,7 @@ function ProviderAppContent() {
             >
               <Text style={[styles.modalTitle, { color: activeTheme.textPrimary }]}>Payout Bank Account</Text>
 
-              <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.55 }}>
+              <ScrollView style={{ maxHeight: SCREEN_HEIGHT * 0.55 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 <View style={styles.formGroup}>
                   <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Account Holder Name</Text>
                   <TextInput
@@ -8128,7 +8130,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </View>
             </GlassWrapper>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* MODAL 3: QUICK VIEW BOOKING DETAILS */}
@@ -8695,7 +8697,7 @@ function ProviderAppContent() {
           visible={editingService !== null}
           onRequestClose={() => setEditingService(null)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardView style={styles.modalOverlay}>
             <GlassWrapper
               intensity={25}
               tint="dark"
@@ -8836,7 +8838,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </View>
             </GlassWrapper>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* MODAL 4: ADD SERVICE */}
@@ -8850,7 +8852,7 @@ function ProviderAppContent() {
             setAddServiceModalVisible(false);
           }}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardView style={styles.modalOverlay}>
             <GlassWrapper
               intensity={25}
               tint="dark"
@@ -8903,7 +8905,7 @@ function ProviderAppContent() {
                 </View>
               </ScrollView>
             </GlassWrapper>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* MODAL 5: REGISTER COMPANY */}
@@ -8913,7 +8915,7 @@ function ProviderAppContent() {
           visible={companyModalVisible}
           onRequestClose={() => setCompanyModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardView style={styles.modalOverlay}>
             <GlassWrapper
               intensity={25}
               tint="dark"
@@ -8935,6 +8937,7 @@ function ProviderAppContent() {
                 Registering a company name will convert your account to a Company Provider and unlock multi-branch management.
               </Text>
 
+              <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" bounces={false}>
               <View style={styles.modalForm}>
                 <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Company / Business Name *</Text>
                 <TextInput
@@ -8965,8 +8968,9 @@ function ProviderAppContent() {
                   </TouchableOpacity>
                 </View>
               </View>
+              </ScrollView>
             </GlassWrapper>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* MODAL 6: ADD BRANCH */}
@@ -8976,7 +8980,7 @@ function ProviderAppContent() {
           visible={branchModalVisible}
           onRequestClose={() => setBranchModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardView style={styles.modalOverlay}>
             <GlassWrapper
               intensity={25}
               tint="dark"
@@ -8995,7 +8999,7 @@ function ProviderAppContent() {
                 </Text>
               </View>
 
-              <ScrollView style={{ maxHeight: 380 }}>
+              <ScrollView style={{ maxHeight: 380 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 <View style={styles.modalForm}>
                   <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Branch Name *</Text>
                   <TextInput
@@ -9082,7 +9086,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </View>
             </GlassWrapper>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* ─── STYLISH CUSTOM ALERT / CONFIRMATION MODAL ─── */}
@@ -9531,7 +9535,7 @@ function ProviderAppContent() {
           visible={phoneModalVisible}
           onRequestClose={() => setPhoneModalVisible(false)}
         >
-          <View style={styles.bottomSheetRoot}>
+          <KeyboardView style={styles.bottomSheetRoot}>
             <TouchableOpacity
               style={styles.bottomSheetBackdrop}
               activeOpacity={1}
@@ -9635,7 +9639,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </ScrollView>
             </View>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* ─── 2. Email Verification Modal ────────────────────────────────────── */}
@@ -9711,7 +9715,7 @@ function ProviderAppContent() {
           visible={addressModalVisible}
           onRequestClose={() => setAddressModalVisible(false)}
         >
-          <View style={styles.bottomSheetRoot}>
+          <KeyboardView style={styles.bottomSheetRoot}>
             <TouchableOpacity
               style={styles.bottomSheetBackdrop}
               activeOpacity={1}
@@ -9845,7 +9849,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </ScrollView>
             </View>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* ─── Premium ID Approval Required Modal (Pretty Gate for Going Online) ─── */}
@@ -9873,7 +9877,7 @@ function ProviderAppContent() {
           visible={kycModalVisible}
           onRequestClose={() => setKycModalVisible(false)}
         >
-          <View style={styles.bottomSheetRoot}>
+          <KeyboardView style={styles.bottomSheetRoot}>
             <TouchableOpacity
               style={styles.bottomSheetBackdrop}
               activeOpacity={1}
@@ -10096,7 +10100,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               </ScrollView>
             </View>
-          </View>
+          </KeyboardView>
         </Modal>
 
         {/* ─── 5. Real Camera Live Selfie Verification Modal ──────────────────── */}
@@ -10193,7 +10197,7 @@ function ProviderAppContent() {
             </View>
           </View>
         </Modal>
-      </View>
+      </KeyboardView>
   );
 }
 
