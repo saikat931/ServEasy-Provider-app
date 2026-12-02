@@ -158,12 +158,18 @@ class NotificationServiceManager {
       if (!this.isInitialized) {
         this.isInitialized = true;
         Notifications.setNotificationHandler({
-          handleNotification: async () => ({
-            shouldShowBanner: true,
-            shouldShowList: true,
-            shouldPlaySound: true,
-            shouldSetBadge: true,
-          }),
+          handleNotification: async (notification) => {
+            const data = notification?.request?.content?.data as Record<string, any> | undefined;
+            const isIncomingLiveForeground =
+              AppState.currentState === 'active' &&
+              data?.type === 'pending_bookings';
+            return {
+              shouldShowBanner: !isIncomingLiveForeground,
+              shouldShowList: true,
+              shouldPlaySound: !isIncomingLiveForeground,
+              shouldSetBadge: true,
+            };
+          },
         });
       }
 

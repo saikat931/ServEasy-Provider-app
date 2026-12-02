@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "18383136650",
+    "project_id": "serveasy-a21c1",
+    "storage_bucket": "serveasy-a21c1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:18383136650:android:82ef7738edcd1edcb94a73",
+        "android_client_info": {
+          "package_name": "com.serveasy.customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwgd3oJTqmAwAWBZaO8SMm7JxC1kqke0s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:18383136650:android:d1fd6afef01a92f5b94a73",
+        "android_client_info": {
+          "package_name": "com.serveasy.provider"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBwgd3oJTqmAwAWBZaO8SMm7JxC1kqke0s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
