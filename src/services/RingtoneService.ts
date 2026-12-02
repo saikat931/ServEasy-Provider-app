@@ -30,13 +30,15 @@ class RingtoneServiceManager {
   private isVibrating: boolean = false;
   private isAudioModeConfigured: boolean = false;
   private ringSessionToken: number = 0;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
+  private activeSettings: RingtoneSettings | null = null;
 
   /**
    * Configure global audio mode once to allow playback in silent mode,
    * background audio continuation, and transient audio focus.
    */
-  private async ensureAudioMode(): Promise<void> {
-    if (this.isAudioModeConfigured) return;
+  private async ensureAudioMode(forceRefresh: boolean = false): Promise<void> {
+    if (this.isAudioModeConfigured && !forceRefresh) return;
     const AudioModule = getExpoAudio();
     if (!AudioModule || !AudioModule.setAudioModeAsync) return;
 
@@ -74,15 +76,64 @@ class RingtoneServiceManager {
     return DEFAULT_RINGTONE_ASSET;
   }
 
+  private clearWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  /**
+   * Keep ringing active continuously across transient Android audio-focus interruptions
+   * until stopRinging() is explicitly called.
+   */
+  private startWatchdog(bookingId: number | string, token: number): void {
+    this.clearWatchdog();
+    this.watchdogTimer = setInterval(async () => {
+      if (!this.isRingingNow || this.ringSessionToken !== token || this.activeBookingId !== bookingId) {
+        this.clearWatchdog();
+        return;
+      }
+
+      try {
+        if (this.player && !this.player.playing) {
+          await this.ensureAudioMode(true);
+          this.player.loop = true;
+          this.player.volume = this.activeSettings?.volume ?? 1.0;
+          this.player.play();
+
+          if (this.activeSettings?.vibrationEnabled) {
+            Vibration.vibrate([0, 800, 400, 800, 600], true);
+            this.isVibrating = true;
+          }
+        }
+      } catch (err) {
+        console.warn('[RingtoneService] Watchdog resume error:', err);
+      }
+    }, 2000);
+  }
+
   /**
    * Start ringing for an incoming booking request.
-   * Looping continues until accept, reject, expire, cancel, or logout occurs.
+   * Looping continues until accept, reject, expire, cancel, mute, offline, or logout occurs.
    *
    * @param bookingId Unique ID of the incoming booking
    */
   public async startRinging(bookingId: number | string): Promise<boolean> {
-    // Prevent duplicate audio players for the same incoming booking event
+    // Prevent duplicate audio players for the same incoming booking event, but resume if paused
     if (this.isRingingNow && this.activeBookingId === bookingId) {
+      try {
+        if (this.player && !this.player.playing) {
+          await this.ensureAudioMode(true);
+          this.player.loop = true;
+          this.player.volume = this.activeSettings?.volume ?? 1.0;
+          this.player.play();
+        }
+        if (this.activeSettings?.vibrationEnabled && !this.isVibrating) {
+          Vibration.vibrate([0, 800, 400, 800, 600], true);
+          this.isVibrating = true;
+        }
+      } catch (_) {}
       return true;
     }
 
@@ -97,6 +148,7 @@ class RingtoneServiceManager {
       }
 
       this.activeBookingId = bookingId;
+      this.activeSettings = settings;
       this.isRingingNow = true;
 
       // Always start repeating vibration alert
@@ -113,7 +165,7 @@ class RingtoneServiceManager {
       // Try playing audio if native module is present in the binary
       const AudioModule = getExpoAudio();
       if (AudioModule && AudioModule.createAudioPlayer) {
-        await this.ensureAudioMode();
+        await this.ensureAudioMode(true);
         const source = await this.resolveAudioSource(settings);
         if (!this.isRingingNow || this.ringSessionToken !== token) {
           return false;
@@ -127,6 +179,7 @@ class RingtoneServiceManager {
         console.log('[RingtoneService] Running in vibration-only mode until native APK is updated.');
       }
 
+      this.startWatchdog(bookingId, token);
       console.log(`[RingtoneService] Started ringing alert for booking #${bookingId}`);
       return true;
     } catch (err) {
@@ -140,6 +193,8 @@ class RingtoneServiceManager {
    */
   public stopRinging(): void {
     this.ringSessionToken++;
+    this.clearWatchdog();
+    this.activeSettings = null;
     if (this.player) {
       try {
         this.player.pause();

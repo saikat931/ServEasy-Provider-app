@@ -281,6 +281,7 @@ function ProviderAppContent() {
   const activeRingingBookingIdRef = useRef<number | string | null>(null);
   const handledBookingIdsRef = useRef<Set<number>>(new Set());
   const knownBookingIdsRef = useRef<Set<number>>(new Set());
+  const mutedBookingIdsRef = useRef<Set<number>>(new Set());
   const hasLoadedInitialBookingsRef = useRef<boolean>(false);
   const providerRoleRef = useRef<'owner' | 'staff'>('owner');
   const loadLiveDataRef = useRef<(isPullRefresh?: boolean, overrideProviderId?: number) => Promise<void>>(async () => {});
@@ -686,11 +687,7 @@ function ProviderAppContent() {
       AsyncStorage.setItem(`serveasy_provider_duty_${targetId}`, '0').catch(() => {});
       toggleProviderDutyApi(targetId, false).catch(() => {});
     }
-    try {
-      Vibration.cancel();
-      RingtoneService.stopRinging();
-    } catch (_) {}
-    activeRingingBookingIdRef.current = null;
+    stopIncomingBookingAlert({ clearNotification: true });
     setLiveToast({
       id: Date.now(),
       title: '⏸️ You are Offline',
@@ -708,6 +705,7 @@ function ProviderAppContent() {
     lastEventIdRef.current = null;
     handledBookingIdsRef.current.clear();
     knownBookingIdsRef.current.clear();
+    mutedBookingIdsRef.current.clear();
     hasLoadedInitialBookingsRef.current = false;
     activeRingingBookingIdRef.current = null;
   }, [activeProviderId]);
@@ -741,15 +739,53 @@ function ProviderAppContent() {
   const [serverStats, setServerStats] = useState<ProviderStats | null>(null);
   const [weatherRefreshNonce, setWeatherRefreshNonce] = useState<number>(0);
 
+  const isBookingRecentlyCreatedIST = useCallback((createdAt?: string | null, withinMinutes: number = 60): boolean => {
+    if (!createdAt) return false;
+    try {
+      const normalized = String(createdAt).trim().replace(' ', 'T');
+      const withTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}+05:30`;
+      const ts = new Date(withTz).getTime();
+      if (Number.isNaN(ts)) return false;
+      const ageMs = Date.now() - ts;
+      return ageMs >= -5 * 60 * 1000 && ageMs <= withinMinutes * 60 * 1000;
+    } catch (_) {
+      return false;
+    }
+  }, []);
+
+  const stopIncomingBookingAlert = useCallback(
+    (options?: { muteBookingId?: number; clearToast?: boolean; clearNotification?: boolean }) => {
+      try {
+        Vibration.cancel();
+        RingtoneService.stopRinging();
+      } catch (_) {}
+      activeRingingBookingIdRef.current = null;
+
+      if (options?.muteBookingId && options.muteBookingId > 0) {
+        mutedBookingIdsRef.current.add(Number(options.muteBookingId));
+      }
+      if (options?.clearNotification) {
+        try {
+          NotificationService.clearPendingBookingsNotification();
+        } catch (_) {}
+      }
+      if (options?.clearToast) {
+        setLiveToast((prev) => (prev?.isLiveBooking ? null : prev));
+      }
+    },
+    []
+  );
+
   const triggerIncomingBookingAlert = useCallback(
     (bId: number, bNumber: string, customerName: string) => {
       if (!bId) return;
       if (providerRoleRef.current === 'staff' || !isOnDutyRef.current) {
         return;
       }
-      if (handledBookingIdsRef.current.has(bId)) {
+      if (mutedBookingIdsRef.current.has(bId)) {
         return;
       }
+      const alreadyHandled = handledBookingIdsRef.current.has(bId);
       handledBookingIdsRef.current.add(bId);
       activeRingingBookingIdRef.current = bId;
 
@@ -757,6 +793,10 @@ function ProviderAppContent() {
         RingtoneService.startRinging(bId);
       } catch (rErr) {
         console.warn('Ringtone error:', rErr);
+      }
+
+      if (alreadyHandled) {
+        return;
       }
 
       if (activeSectionRef.current === 'dashboard' && !hasActiveModalRef.current) {
@@ -775,6 +815,45 @@ function ProviderAppContent() {
       });
     },
     []
+  );
+
+  const syncContinuousPendingAlert = useCallback(
+    (bookingList: ProviderBooking[], roleOverride?: 'owner' | 'staff', dutyOverride?: boolean) => {
+      const effectiveRole = roleOverride ?? providerRoleRef.current;
+      const effectiveDuty = dutyOverride ?? isOnDutyRef.current;
+
+      const pendingList = bookingList.filter(
+        (b) => b.status === 'pending' && Number(b.numericId || 0) > 0
+      );
+
+      if (!effectiveDuty || effectiveRole === 'staff' || pendingList.length === 0) {
+        stopIncomingBookingAlert({ clearToast: true, clearNotification: true });
+        return;
+      }
+
+      const activeUnmuted = pendingList.find(
+        (b) => !mutedBookingIdsRef.current.has(Number(b.numericId))
+      );
+
+      if (!activeUnmuted) {
+        return;
+      }
+
+      const bId = Number(activeUnmuted.numericId);
+      activeRingingBookingIdRef.current = bId;
+      if (!RingtoneService.isRinging()) {
+        RingtoneService.startRinging(bId);
+      }
+
+      if (!handledBookingIdsRef.current.has(bId)) {
+        triggerIncomingBookingAlert(
+          bId,
+          activeUnmuted.bookingNumber || `#${bId}`,
+          activeUnmuted.customerName || 'Customer'
+        );
+      }
+    },
+    [stopIncomingBookingAlert, triggerIncomingBookingAlert]
   );
 
   // Load Live Data from Database
@@ -831,10 +910,14 @@ function ProviderAppContent() {
       if (fetchedBookings && Array.isArray(fetchedBookings)) {
         setBookings(fetchedBookings);
 
-        // Seed existing IDs on initial load; ring cleanly if a brand-new pending booking appears later
         if (!hasLoadedInitialBookingsRef.current) {
           fetchedBookings.forEach((b) => {
-            if (b.numericId) knownBookingIdsRef.current.add(b.numericId);
+            const bId = Number(b.numericId || 0);
+            if (!bId) return;
+            knownBookingIdsRef.current.add(bId);
+            if (b.status === 'pending' && !isBookingRecentlyCreatedIST(b.createdAt, 60) && !handledBookingIdsRef.current.has(bId)) {
+              mutedBookingIdsRef.current.add(bId);
+            }
           });
           hasLoadedInitialBookingsRef.current = true;
         } else {
@@ -932,13 +1015,17 @@ function ProviderAppContent() {
         setFormEmail(providerUser.email || '');
         setFormPhone(providerUser.phone || '');
       }
+
+      if (fetchedBookings && Array.isArray(fetchedBookings)) {
+        syncContinuousPendingAlert(fetchedBookings);
+      }
     } catch (e) {
       console.log('Error loading provider data:', e);
     } finally {
       setIsLoading(false);
       setRefreshing(false);
     }
-  }, [activeProviderId, providerUser, triggerIncomingBookingAlert]);
+  }, [activeProviderId, providerUser, triggerIncomingBookingAlert, syncContinuousPendingAlert, isBookingRecentlyCreatedIST]);
 
   loadLiveDataRef.current = loadLiveData;
 
@@ -979,11 +1066,7 @@ function ProviderAppContent() {
                   }
                 }
               } else if (ev.event_name === 'booking.cancelled') {
-                try {
-                  Vibration.cancel();
-                  RingtoneService.stopRinging();
-                } catch (_) {}
-                activeRingingBookingIdRef.current = null;
+                stopIncomingBookingAlert({ muteBookingId: bId, clearNotification: true });
                 lastUpdateEvent = ev;
               } else {
                 lastUpdateEvent = ev;
@@ -1169,10 +1252,35 @@ function ProviderAppContent() {
   useEffect(() => {
     NotificationService.initialize();
 
-    const unsubscribeTap = NotificationService.subscribeToNotificationTap(() => {
+    const unsubscribeTap = NotificationService.subscribeToNotificationTap((data) => {
       setBookingFilter('pending');
       setActiveSection('bookings');
       NotificationService.clearPendingBookingsNotification();
+      const tappedId = Number(data?.booking_id || 0);
+      if (tappedId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(tappedId)) {
+        triggerIncomingBookingAlert(
+          tappedId,
+          String(data?.booking_number || `#${tappedId}`),
+          String(data?.customer_name || 'Customer')
+        );
+      }
+      if (activeProviderIdRef.current) {
+        loadLiveDataRef.current(false);
+      }
+    });
+
+    const unsubscribeForegroundPush = NotificationService.subscribeToForegroundNotification((data) => {
+      const pushId = Number(data?.booking_id || 0);
+      if (pushId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(pushId)) {
+        triggerIncomingBookingAlert(
+          pushId,
+          String(data?.booking_number || `#${pushId}`),
+          String(data?.customer_name || 'Customer')
+        );
+      }
+      if (activeProviderIdRef.current) {
+        loadLiveDataRef.current(false);
+      }
     });
 
     const appStateSub = AppState.addEventListener('change', (nextAppState) => {
@@ -1191,9 +1299,15 @@ function ProviderAppContent() {
 
     return () => {
       unsubscribeTap();
+      unsubscribeForegroundPush();
       appStateSub.remove();
     };
-  }, []);
+  }, [triggerIncomingBookingAlert]);
+
+  useEffect(() => {
+    if (!activeProviderId) return;
+    NotificationService.registerAndSyncPushToken(activeProviderId);
+  }, [activeProviderId]);
 
   useEffect(() => {
     if (!activeProviderId || pendingCount <= 0) {
@@ -1404,11 +1518,11 @@ function ProviderAppContent() {
 
   // ─── Booking Status Actions ──────────────────────────────────────────────────
   const handleAcceptBooking = async (booking: ProviderBooking) => {
-    try {
-      Vibration.cancel();
-      RingtoneService.stopRinging();
-      NotificationService.clearPendingBookingsNotification();
-    } catch (_) {}
+    stopIncomingBookingAlert({
+      muteBookingId: booking.numericId,
+      clearToast: true,
+      clearNotification: true,
+    });
     if (!activeProviderId) {
       showCustomAlert('Sign In Required', 'Please sign in to accept bookings.');
       return;
@@ -1462,10 +1576,11 @@ function ProviderAppContent() {
           text: 'Decline Booking',
           style: 'destructive',
           onPress: async () => {
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
+            stopIncomingBookingAlert({
+              muteBookingId: booking.numericId,
+              clearToast: true,
+              clearNotification: true,
+            });
             try {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'rejected', activeProviderId, 'Declined by provider');
@@ -1503,10 +1618,11 @@ function ProviderAppContent() {
           text: 'Cancel Booking',
           style: 'destructive',
           onPress: async () => {
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
+            stopIncomingBookingAlert({
+              muteBookingId: booking.numericId,
+              clearToast: true,
+              clearNotification: true,
+            });
             try {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'cancelled', activeProviderId, 'Cancelled by provider');
@@ -1543,10 +1659,11 @@ function ProviderAppContent() {
         {
           text: 'Start Job',
           onPress: async () => {
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
+            stopIncomingBookingAlert({
+              muteBookingId: booking.numericId,
+              clearToast: true,
+              clearNotification: true,
+            });
             try {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'in_progress', activeProviderId);
@@ -1596,10 +1713,11 @@ function ProviderAppContent() {
         {
           text: 'Cash Collected',
           onPress: async () => {
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
+            stopIncomingBookingAlert({
+              muteBookingId: booking.numericId,
+              clearToast: true,
+              clearNotification: true,
+            });
             try {
               setActionInProgressId(booking.numericId);
               const res = await markBookingPaidApi(booking.numericId, activeProviderId);
@@ -1661,10 +1779,11 @@ function ProviderAppContent() {
         {
           text: 'Complete Job',
           onPress: async () => {
-            try {
-              Vibration.cancel();
-              RingtoneService.stopRinging();
-            } catch (_) {}
+            stopIncomingBookingAlert({
+              muteBookingId: booking.numericId,
+              clearToast: true,
+              clearNotification: true,
+            });
             try {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'completed', activeProviderId);
@@ -6178,10 +6297,7 @@ function ProviderAppContent() {
             <TouchableOpacity
               activeOpacity={0.9}
               onPress={() => {
-                try {
-                  Vibration.cancel();
-                  RingtoneService.stopRinging();
-                } catch (_) {}
+                stopIncomingBookingAlert({ muteBookingId: liveToast.bookingId });
                 if (liveToast.isLiveBooking) {
                   setBookingFilter('pending');
                   setActiveSection('bookings');
@@ -6253,10 +6369,7 @@ function ProviderAppContent() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 8 }}>
                       <TouchableOpacity
                         onPress={() => {
-                          try {
-                            Vibration.cancel();
-                            RingtoneService.stopRinging();
-                          } catch (_) {}
+                          stopIncomingBookingAlert({ muteBookingId: liveToast.bookingId });
                           setBookingFilter('pending');
                           setActiveSection('bookings');
                           setLiveToast(null);
@@ -6276,10 +6389,7 @@ function ProviderAppContent() {
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => {
-                          try {
-                            Vibration.cancel();
-                            RingtoneService.stopRinging();
-                          } catch (_) {}
+                          stopIncomingBookingAlert({ muteBookingId: liveToast.bookingId });
                           setLiveToast(null);
                         }}
                         style={{
@@ -6300,10 +6410,7 @@ function ProviderAppContent() {
                 </View>
                 <TouchableOpacity
                   onPress={() => {
-                    try {
-                      Vibration.cancel();
-                      RingtoneService.stopRinging();
-                    } catch (_) {}
+                    stopIncomingBookingAlert({ muteBookingId: liveToast.bookingId });
                     setLiveToast(null);
                   }}
                   style={styles.toastCloseBtn}

@@ -1,5 +1,5 @@
 import { AppState, Platform } from 'react-native';
-import { fetchProviderBookingsApi, getStoredProviderUser } from './api';
+import { fetchProviderBookingsApi, getStoredProviderUser, saveProviderPushTokenApi } from './api';
 
 export const PENDING_BOOKINGS_NOTIFICATION_ID = 'pending-bookings-alert';
 export const PENDING_BOOKINGS_CHANNEL_ID = 'pending-bookings';
@@ -35,8 +35,8 @@ async function ensurePendingBookingsChannel(Notifications: typeof import('expo-n
     await Notifications.setNotificationChannelAsync(PENDING_BOOKINGS_CHANNEL_ID, {
       name: 'Pending Booking Alerts',
       description: 'Shows awaiting customer booking requests in the phone notification bar.',
-      importance: Notifications.AndroidImportance.HIGH,
-      vibrationPattern: [0, 400, 250, 400],
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 800, 400, 800, 600],
       enableVibrate: true,
       showBadge: true,
       sound: 'serveasy_booking_ringtone.wav',
@@ -73,8 +73,8 @@ export async function showPendingBookingsNotification(pendingCount: number): Pro
       content: {
         title: `${pendingCount} Pending Booking${plural} Awaiting Action`,
         body: 'Tap to review and accept incoming requests.',
-        sound: 'default',
-        priority: Notifications.AndroidNotificationPriority.HIGH,
+        sound: 'serveasy_booking_ringtone.wav',
+        priority: Notifications.AndroidNotificationPriority.MAX,
         color: '#FFD60A',
         badge: pendingCount,
         data: {
@@ -196,9 +196,76 @@ class NotificationServiceManager {
   public clearPendingBookingsNotification = clearPendingBookingsNotification;
 
   /**
+   * Register the device's Expo push token and sync it to the backend so remote
+   * push notifications wake closed/backgrounded phones with the live booking ringtone.
+   */
+  public async registerAndSyncPushToken(providerId: number): Promise<string | null> {
+    if (!providerId) return null;
+    const Notifications = getNotificationsModule();
+    if (!Notifications || !Notifications.getExpoPushTokenAsync) return null;
+
+    try {
+      await ensurePendingBookingsChannel(Notifications);
+      const perms = await Notifications.getPermissionsAsync();
+      let granted = perms.granted || perms.status === 'granted';
+      if (!granted && perms.canAskAgain !== false) {
+        const req = await Notifications.requestPermissionsAsync();
+        granted = req.granted || req.status === 'granted';
+      }
+      if (!granted) return null;
+
+      let projectId = 'fc1a7de7-01d6-47ae-8bd8-66afc8dfade4';
+      try {
+        const Constants = require('expo-constants')?.default || require('expo-constants');
+        const configuredId =
+          Constants?.expoConfig?.extra?.eas?.projectId ||
+          Constants?.easConfig?.projectId;
+        if (configuredId) projectId = configuredId;
+      } catch (_) {}
+
+      const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+      const token = tokenRes?.data;
+      if (token) {
+        await saveProviderPushTokenApi(providerId, token);
+        return token;
+      }
+    } catch (err) {
+      // Non-fatal if FCM V1 credentials are not configured on the build yet
+      console.warn('[NotificationService] Push token registration skipped/unavailable:', err);
+    }
+    return null;
+  }
+
+  /**
+   * Subscribe to incoming push notifications delivered while the JS runtime is awake.
+   */
+  public subscribeToForegroundNotification(onBookingPush: (data: Record<string, any>) => void): () => void {
+    const Notifications = getNotificationsModule();
+    if (!Notifications || !Notifications.addNotificationReceivedListener) return () => {};
+
+    let sub: { remove: () => void } | null = null;
+    try {
+      sub = Notifications.addNotificationReceivedListener((notification) => {
+        const data = notification?.request?.content?.data as Record<string, any> | undefined;
+        if (data && (data.type === 'pending_bookings' || data.actionTab === 'bookings')) {
+          onBookingPush(data);
+        }
+      });
+    } catch (err) {
+      console.warn('[NotificationService] Foreground notification listener error:', err);
+    }
+
+    return () => {
+      try {
+        sub?.remove();
+      } catch (_) {}
+    };
+  }
+
+  /**
    * Subscribe to notification taps and handle any initial notification that launched the app.
    */
-  public subscribeToNotificationTap(onOpenPendingBookings: () => void): () => void {
+  public subscribeToNotificationTap(onOpenPendingBookings: (data?: Record<string, any>) => void): () => void {
     const Notifications = getNotificationsModule();
     if (!Notifications) return () => {};
 
@@ -209,8 +276,9 @@ class NotificationServiceManager {
           (Notifications.getLastNotificationResponseAsync
             ? await Notifications.getLastNotificationResponseAsync()
             : Notifications.getLastNotificationResponse?.()) ?? null;
-        if (!isDisposed && lastResponse?.notification?.request?.content?.data?.actionTab === 'bookings') {
-          onOpenPendingBookings();
+        const lastData = lastResponse?.notification?.request?.content?.data as Record<string, any> | undefined;
+        if (!isDisposed && (lastData?.actionTab === 'bookings' || lastData?.type === 'pending_bookings')) {
+          onOpenPendingBookings(lastData);
           Notifications.clearLastNotificationResponse?.();
         }
       } catch (_) {}
@@ -219,9 +287,9 @@ class NotificationServiceManager {
     let sub: { remove: () => void } | null = null;
     try {
       sub = Notifications.addNotificationResponseReceivedListener((response) => {
-        const data = response?.notification?.request?.content?.data;
+        const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
         if (data?.actionTab === 'bookings' || data?.type === 'pending_bookings') {
-          onOpenPendingBookings();
+          onOpenPendingBookings(data);
         }
       });
     } catch (err) {

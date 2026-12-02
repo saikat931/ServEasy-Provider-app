@@ -1442,4 +1442,37 @@ export async function fetchProviderLiveLocationApi(
   return { success: false, message: 'Network error fetching location' };
 }
 
+/**
+ * Persist the device's Expo push token so incoming bookings wake closed/backgrounded phones.
+ */
+export async function saveProviderPushTokenApi(
+  providerId: number,
+  expoPushToken: string
+): Promise<boolean> {
+  if (!providerId || !expoPushToken) return false;
+  try {
+    const formData = new URLSearchParams();
+    formData.append('action', 'save_push_token');
+    formData.append('provider_id', String(providerId));
+    formData.append('expo_push_token', expoPushToken);
+
+    const authHeaders = await getAuthHeaders(providerId);
+    const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php`, {
+      method: 'POST',
+      headers: {
+        ...authHeaders,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: formData.toString(),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return json.status === 'success';
+    }
+  } catch (e) {
+    console.log('[Provider API] Error saving push token:', e);
+  }
+  return false;
+}
+
 
