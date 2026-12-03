@@ -460,6 +460,12 @@ function ProviderAppContent() {
     if (profileData) {
       setFormFullName(profileData.full_name || providerUser?.first_name || '');
       setFormCompanyName(profileData.company_name || '');
+      setShopFormName(profileData.company_name || '');
+      setShopFormPhone(profileData.phone || '');
+      setShopFormAddress(profileData.location_address || '');
+      setShopFormHours(profileData.working_hours || '');
+      setShopFormDesc(profileData.service_description || '');
+      setShopFormBadge((profileData.company_badge as 'company' | 'shop') || 'shop');
       setProviderRole((profileData.badge as 'owner' | 'staff') || 'owner');
       setCompanyBadge((profileData.company_badge as 'company' | 'shop') || 'company');
       setFormGender(profileData.gender || '');
@@ -5776,35 +5782,33 @@ function ProviderAppContent() {
                 </Text>
               </View>
             </View>
-            {hasCompany && (
-              <TouchableOpacity
-                onPress={() => toggleProfileSection('shop')}
+            <TouchableOpacity
+              onPress={() => toggleProfileSection('shop')}
+              style={[
+                styles.prettyBoxEditBtn,
+                {
+                  backgroundColor: openProfileSection === 'shop' ? 'rgba(255,69,58,0.12)' : 'rgba(5, 194, 121, 0.12)',
+                  borderColor: openProfileSection === 'shop' ? '#FF453A' : '#05c279',
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={openProfileSection === 'shop' ? 'close' : 'pencil-outline'}
+                size={13}
+                color={openProfileSection === 'shop' ? '#FF453A' : '#05c279'}
+              />
+              <Text
                 style={[
-                  styles.prettyBoxEditBtn,
-                  {
-                    backgroundColor: openProfileSection === 'shop' ? 'rgba(255,69,58,0.12)' : 'rgba(5, 194, 121, 0.12)',
-                    borderColor: openProfileSection === 'shop' ? '#FF453A' : '#05c279',
-                  },
+                  styles.prettyBoxEditBtnText,
+                  { color: openProfileSection === 'shop' ? '#FF453A' : '#05c279' },
                 ]}
               >
-                <MaterialCommunityIcons
-                  name={openProfileSection === 'shop' ? 'close' : 'pencil-outline'}
-                  size={13}
-                  color={openProfileSection === 'shop' ? '#FF453A' : '#05c279'}
-                />
-                <Text
-                  style={[
-                    styles.prettyBoxEditBtnText,
-                    { color: openProfileSection === 'shop' ? '#FF453A' : '#05c279' },
-                  ]}
-                >
-                  {openProfileSection === 'shop' ? 'Close' : 'Edit'}
-                </Text>
-              </TouchableOpacity>
-            )}
+                {openProfileSection === 'shop' ? 'Close' : (hasCompany ? 'Edit' : 'Register')}
+              </Text>
+            </TouchableOpacity>
           </TouchableOpacity>
 
-          {hasCompany && openProfileSection !== 'shop' ? (
+          {openProfileSection !== 'shop' ? (
             <TouchableOpacity
               activeOpacity={0.75}
               onPress={() => toggleProfileSection('shop')}
@@ -5812,19 +5816,28 @@ function ProviderAppContent() {
             >
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Account Type</Text>
-                <View style={[styles.prettyValueChip, { backgroundColor: 'rgba(5, 194, 121, 0.14)' }]}>
-                  <MaterialCommunityIcons name={companyBadge === 'shop' ? 'storefront' : 'domain'} size={13} color="#05c279" />
-                  <Text style={[styles.prettyValueChipText, { color: '#05c279' }]}>
-                    {companyBadge === 'shop' ? 'Shop' : 'Company'}
+                <View
+                  style={[
+                    styles.prettyValueChip,
+                    { backgroundColor: hasCompany ? 'rgba(5, 194, 121, 0.14)' : activeTheme.tableHeaderBg },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={!hasCompany ? 'account-outline' : companyBadge === 'shop' ? 'storefront' : 'domain'}
+                    size={13}
+                    color={hasCompany ? '#05c279' : activeTheme.textSecondary}
+                  />
+                  <Text style={[styles.prettyValueChipText, { color: hasCompany ? '#05c279' : activeTheme.textPrimary }]}>
+                    {!hasCompany ? 'Individual Provider' : companyBadge === 'shop' ? 'Shop' : 'Company'}
                   </Text>
                 </View>
               </View>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>
-                  {companyBadge === 'shop' ? 'Shop Name' : 'Business Name'}
+                  {companyBadge === 'company' && hasCompany ? 'Business Name' : 'Shop Name'}
                 </Text>
                 <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]} numberOfLines={1}>
-                  {formCompanyName}
+                  {formCompanyName || 'Not registered yet'}
                 </Text>
               </View>
               <View style={styles.prettySummaryRow}>
@@ -5841,7 +5854,9 @@ function ProviderAppContent() {
               </View>
               <View style={styles.prettySummaryHint}>
                 <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to edit shop details</Text>
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>
+                  {hasCompany ? 'Tap to open form and edit' : 'Tap to open form and register as a Shop'}
+                </Text>
               </View>
             </TouchableOpacity>
           ) : (
@@ -5973,14 +5988,14 @@ function ProviderAppContent() {
                     </>
                   )}
                 </TouchableOpacity>
-                {hasCompany && (
-                  <TouchableOpacity
-                    onPress={() => setOpenProfileSection(null)}
-                    style={[styles.prettyFormCancelBtn, { borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
-                  >
-                    <Text style={[styles.prettyFormCancelBtnText, { color: activeTheme.textSecondary }]}>Cancel</Text>
-                  </TouchableOpacity>
-                )}
+                <TouchableOpacity
+                  onPress={() => {
+                    handleCancelProfileEdit();
+                  }}
+                  style={[styles.prettyFormCancelBtn, { borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                >
+                  <Text style={[styles.prettyFormCancelBtnText, { color: activeTheme.textSecondary }]}>Cancel</Text>
+                </TouchableOpacity>
               </View>
             </View>
           )}
