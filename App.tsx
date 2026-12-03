@@ -535,10 +535,20 @@ function ProviderAppContent() {
   const [bankUpi, setBankUpi] = useState('');
   const [isSavingBank, setIsSavingBank] = useState(false);
 
-  // Register Company Modal States
+  // Register Company / Shop States
   const [companyModalVisible, setCompanyModalVisible] = useState(false);
+  const [companyModalBadge, setCompanyModalBadge] = useState<'company' | 'shop'>('company');
   const [newCompanyName, setNewCompanyName] = useState('');
   const [isRegisteringCompany, setIsRegisteringCompany] = useState(false);
+
+  // Register as a Shop Form States (Inline on Profile Page)
+  const [shopFormName, setShopFormName] = useState('');
+  const [shopFormPhone, setShopFormPhone] = useState('');
+  const [shopFormAddress, setShopFormAddress] = useState('');
+  const [shopFormHours, setShopFormHours] = useState('');
+  const [shopFormDesc, setShopFormDesc] = useState('');
+  const [shopFormBadge, setShopFormBadge] = useState<'shop' | 'company'>('shop');
+  const [isRegisteringShop, setIsRegisteringShop] = useState(false);
 
   // Add Branch Modal States
   const [branchModalVisible, setBranchModalVisible] = useState(false);
@@ -978,6 +988,12 @@ function ProviderAppContent() {
 
         setFormFullName(fetchedProfile.full_name || '');
         setFormCompanyName(fetchedProfile.company_name || '');
+        setShopFormName(fetchedProfile.company_name || '');
+        setShopFormPhone(fetchedProfile.phone || '');
+        setShopFormAddress(fetchedProfile.location_address || '');
+        setShopFormHours(fetchedProfile.working_hours || '');
+        setShopFormDesc(fetchedProfile.service_description || '');
+        setShopFormBadge((fetchedProfile.company_badge as 'company' | 'shop') || 'shop');
         setProviderRole(nextRole);
         setCompanyBadge((fetchedProfile.company_badge as 'company' | 'shop') || 'company');
         setAssignedServiceIds(fetchedProfile.assigned_service_ids || []);
@@ -1867,6 +1883,43 @@ function ProviderAppContent() {
   };
 
   // ─── Save Profile Handler (Matching Service Provider index.php) ─────────────
+  const buildProfilePayload = (overrides: Record<string, any> = {}) => ({
+    full_name: formFullName,
+    company_name: formCompanyName,
+    company_badge: companyBadge,
+    badge: providerRole,
+    gender: formGender,
+    dob: formDob,
+    age: formAge,
+    email: formEmail,
+    phone: formPhone,
+    alt_phone_number: formAltPhone,
+    whatsapp_number: formWhatsapp,
+    location_address: formAddress,
+    other_address: formOtherAddress,
+    permanent_address: formPermanentAddress,
+    landmark: formLandmark,
+    pincode: formPincode,
+    city: formCity,
+    state: formState,
+    country: formCountry,
+    about_me: formAboutMe,
+    years_of_experience: formExperience,
+    languages_spoken: formLanguages,
+    preferred_work_type: formWorkType,
+    working_hours: formWorkingHours,
+    available_from: formAvailableFrom,
+    service_description: formServiceDesc,
+    hourly_rate: formHourlyRate,
+    daily_rate: formDailyRate,
+    monthly_rate: formMonthlyRate,
+    expected_salary: formExpectedSalary,
+    service_range_km: parseFloat(formRangeKm) || 10,
+    latitude: String(mapLatitude),
+    longitude: String(mapLongitude),
+    ...overrides,
+  });
+
   const handleSaveProfile = async () => {
     if (!activeProviderId) {
       Alert.alert('Sign In Required', 'Please sign in to save your profile.');
@@ -1879,41 +1932,7 @@ function ProviderAppContent() {
 
     setIsSavingProfile(true);
     try {
-      const res = await saveProviderProfileApi(activeProviderId, {
-        full_name: formFullName,
-        company_name: formCompanyName,
-        company_badge: companyBadge,
-        badge: providerRole,
-        gender: formGender,
-        dob: formDob,
-        age: formAge,
-        email: formEmail,
-        phone: formPhone,
-        alt_phone_number: formAltPhone,
-        whatsapp_number: formWhatsapp,
-        location_address: formAddress,
-        other_address: formOtherAddress,
-        permanent_address: formPermanentAddress,
-        landmark: formLandmark,
-        pincode: formPincode,
-        city: formCity,
-        state: formState,
-        country: formCountry,
-        about_me: formAboutMe,
-        years_of_experience: formExperience,
-        languages_spoken: formLanguages,
-        preferred_work_type: formWorkType,
-        working_hours: formWorkingHours,
-        available_from: formAvailableFrom,
-        service_description: formServiceDesc,
-        hourly_rate: formHourlyRate,
-        daily_rate: formDailyRate,
-        monthly_rate: formMonthlyRate,
-        expected_salary: formExpectedSalary,
-        service_range_km: parseFloat(formRangeKm) || 10,
-        latitude: String(mapLatitude),
-        longitude: String(mapLongitude),
-      });
+      const res = await saveProviderProfileApi(activeProviderId, buildProfilePayload());
 
       if (res.success) {
         Alert.alert('Profile Saved', 'Your provider account details and completion progress have been updated!');
@@ -2038,19 +2057,22 @@ function ProviderAppContent() {
     }
   };
 
-  // ─── Register Company Handler ──────────────────────────────────────────────
+  // ─── Register Shop or Company Handler ───────────────────────────────────────
   const handleRegisterCompany = async () => {
     if (!activeProviderId) return;
     if (!newCompanyName.trim()) {
-      Alert.alert('Missing Name', 'Please enter your company or organization name.');
+      Alert.alert('Missing Name', `Please enter your ${companyModalBadge === 'shop' ? 'shop' : 'company'} name.`);
       return;
     }
 
     setIsRegisteringCompany(true);
     try {
-      const res = await registerCompanyApi(activeProviderId, newCompanyName.trim());
+      const res = await registerCompanyApi(activeProviderId, newCompanyName.trim(), companyModalBadge);
       if (res.success) {
-        Alert.alert('Company Registered! 🎉', res.message || 'Company name registered and branches unlocked.');
+        Alert.alert(
+          `${companyModalBadge === 'shop' ? 'Shop' : 'Company'} Registered! 🎉`,
+          res.message || 'Business name registered and branches unlocked.'
+        );
         setCompanyModalVisible(false);
         setNewCompanyName('');
         loadLiveData(false);
@@ -2059,6 +2081,81 @@ function ProviderAppContent() {
       }
     } finally {
       setIsRegisteringCompany(false);
+    }
+  };
+
+  // ─── Register as a Shop Form Handler (Inline on Profile Page) ──────────────
+  const handleRegisterShopForm = async () => {
+    if (!activeProviderId) {
+      Alert.alert('Sign In Required', 'Please sign in to register your shop.');
+      return;
+    }
+    const cleanShopName = shopFormName.trim();
+    if (!cleanShopName) {
+      Alert.alert('Shop Name Required', 'Please enter your Shop or Business Name.');
+      return;
+    }
+
+    setIsRegisteringShop(true);
+    try {
+      const regRes = await registerCompanyApi(activeProviderId, cleanShopName, shopFormBadge);
+      if (!regRes.success) {
+        Alert.alert('Registration Failed', regRes.message);
+        return;
+      }
+
+      const nextPhone = shopFormPhone.trim() || formPhone;
+      const nextAddress = shopFormAddress.trim() || formAddress;
+      const nextHours = shopFormHours.trim() || formWorkingHours;
+      const nextDesc = shopFormDesc.trim() || formServiceDesc;
+
+      if (
+        nextPhone !== formPhone ||
+        nextAddress !== formAddress ||
+        nextHours !== formWorkingHours ||
+        nextDesc !== formServiceDesc
+      ) {
+        await saveProviderProfileApi(
+          activeProviderId,
+          buildProfilePayload({
+            company_name: cleanShopName,
+            company_badge: shopFormBadge,
+            badge: 'owner',
+            phone: nextPhone,
+            location_address: nextAddress,
+            working_hours: nextHours,
+            service_description: nextDesc,
+          })
+        );
+      }
+
+      setFormCompanyName(cleanShopName);
+      setCompanyBadge(shopFormBadge);
+      setProviderRole('owner');
+      setOpenProfileSection(null);
+      Alert.alert(
+        shopFormBadge === 'shop' ? 'Registered as a Shop! 🏪' : 'Registered as a Company! 🏢',
+        regRes.message || 'Your shop profile is now active and branches/staff are unlocked.'
+      );
+      loadLiveData(false);
+    } finally {
+      setIsRegisteringShop(false);
+    }
+  };
+
+  const handleLocateShopAddress = async () => {
+    setIsLocating(true);
+    try {
+      const res = await acquireDeviceLocation();
+      if (res.address) setShopFormAddress(res.address);
+      if (res.latitude) setMapLatitude(res.latitude);
+      if (res.longitude) setMapLongitude(res.longitude);
+      if (res.landmark) setFormLandmark(res.landmark);
+      if (res.pincode) setFormPincode(res.pincode);
+    } catch (_) {
+      Alert.alert('Location Notice', 'Could not detect current GPS address.');
+    } finally {
+      setIsLocating(false);
     }
   };
 
@@ -5622,20 +5719,271 @@ function ProviderAppContent() {
                       Operating as Individual Provider
                     </Text>
                     <Text style={[styles.webIndividualBoxSubtitle, { color: activeTheme.textSecondary }]}>
-                      Company name is not displayed for individual providers. Want to add branches? Register a company name.
+                      Want to unlock branch locations and staff management? Register as a Shop below or register a Company.
                     </Text>
                   </View>
                 </View>
-                <TouchableOpacity
-                  onPress={() => setCompanyModalVisible(true)}
-                  style={[styles.webRegisterCompanyBtn, { borderColor: '#05c279' }]}
-                >
-                  <MaterialCommunityIcons name="office-building" size={14} color="#05c279" />
-                  <Text style={styles.webRegisterCompanyBtnText}>Register Company</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCompanyModalBadge('shop');
+                      setCompanyModalVisible(true);
+                    }}
+                    style={[styles.webRegisterCompanyBtn, { borderColor: '#05c279', backgroundColor: 'rgba(5, 194, 121, 0.1)' }]}
+                  >
+                    <MaterialCommunityIcons name="storefront-outline" size={14} color="#05c279" />
+                    <Text style={styles.webRegisterCompanyBtnText}>Register as Shop</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCompanyModalBadge('company');
+                      setCompanyModalVisible(true);
+                    }}
+                    style={[styles.webRegisterCompanyBtn, { borderColor: '#0084FF' }]}
+                  >
+                    <MaterialCommunityIcons name="office-building" size={14} color="#0084FF" />
+                    <Text style={[styles.webRegisterCompanyBtnText, { color: '#0084FF' }]}>Register Company</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
           </View>
+        </GlassCard>
+
+        {/* CONTAINER 7: REGISTER AS A SHOP FORM */}
+        <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => toggleProfileSection('shop')}
+            style={styles.prettyBoxHeader}
+          >
+            <View style={styles.prettyBoxTitleWrap}>
+              <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(5, 194, 121, 0.16)' }]}>
+                <MaterialCommunityIcons
+                  name={hasCompany && companyBadge === 'company' ? 'office-building' : 'storefront-outline'}
+                  size={20}
+                  color="#05c279"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.prettyBoxTitle, { color: activeTheme.textPrimary }]}>
+                  {hasCompany && companyBadge === 'shop' ? 'Registered Shop Profile' : 'Register as a Shop'}
+                </Text>
+                <Text style={[styles.prettyBoxSubtitle, { color: activeTheme.textSecondary }]}>
+                  {hasCompany
+                    ? `${formCompanyName || 'Registered Business'} • ${companyBadge === 'shop' ? 'Verified Shop' : 'Company'}`
+                    : 'Set up your shop storefront, contact, hours & unlock branches'}
+                </Text>
+              </View>
+            </View>
+            {hasCompany && (
+              <TouchableOpacity
+                onPress={() => toggleProfileSection('shop')}
+                style={[
+                  styles.prettyBoxEditBtn,
+                  {
+                    backgroundColor: openProfileSection === 'shop' ? 'rgba(255,69,58,0.12)' : 'rgba(5, 194, 121, 0.12)',
+                    borderColor: openProfileSection === 'shop' ? '#FF453A' : '#05c279',
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={openProfileSection === 'shop' ? 'close' : 'pencil-outline'}
+                  size={13}
+                  color={openProfileSection === 'shop' ? '#FF453A' : '#05c279'}
+                />
+                <Text
+                  style={[
+                    styles.prettyBoxEditBtnText,
+                    { color: openProfileSection === 'shop' ? '#FF453A' : '#05c279' },
+                  ]}
+                >
+                  {openProfileSection === 'shop' ? 'Close' : 'Edit'}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+
+          {hasCompany && openProfileSection !== 'shop' ? (
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => toggleProfileSection('shop')}
+              style={styles.prettySummaryContent}
+            >
+              <View style={styles.prettySummaryRow}>
+                <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Account Type</Text>
+                <View style={[styles.prettyValueChip, { backgroundColor: 'rgba(5, 194, 121, 0.14)' }]}>
+                  <MaterialCommunityIcons name={companyBadge === 'shop' ? 'storefront' : 'domain'} size={13} color="#05c279" />
+                  <Text style={[styles.prettyValueChipText, { color: '#05c279' }]}>
+                    {companyBadge === 'shop' ? 'Shop' : 'Company'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.prettySummaryRow}>
+                <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>
+                  {companyBadge === 'shop' ? 'Shop Name' : 'Business Name'}
+                </Text>
+                <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]} numberOfLines={1}>
+                  {formCompanyName}
+                </Text>
+              </View>
+              <View style={styles.prettySummaryRow}>
+                <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Shop Address</Text>
+                <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]} numberOfLines={1}>
+                  {formAddress || 'Not set'}
+                </Text>
+              </View>
+              <View style={styles.prettySummaryRow}>
+                <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Working Hours</Text>
+                <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]}>
+                  {formWorkingHours || 'Not set'}
+                </Text>
+              </View>
+              <View style={styles.prettySummaryHint}>
+                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to edit shop details</Text>
+              </View>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.prettyFormWrap}>
+              <View style={styles.webFormRow}>
+                <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Business Registration Type:</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+                  <TouchableOpacity
+                    onPress={() => setShopFormBadge('shop')}
+                    style={[
+                      styles.genderPillBtn,
+                      {
+                        backgroundColor: shopFormBadge === 'shop' ? '#05c279' : activeTheme.tableHeaderBg,
+                        borderColor: shopFormBadge === 'shop' ? '#05c279' : activeTheme.cardBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: shopFormBadge === 'shop' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                      🏪 Shop
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setShopFormBadge('company')}
+                    style={[
+                      styles.genderPillBtn,
+                      {
+                        backgroundColor: shopFormBadge === 'company' ? '#05c279' : activeTheme.tableHeaderBg,
+                        borderColor: shopFormBadge === 'company' ? '#05c279' : activeTheme.cardBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: shopFormBadge === 'company' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                      🏢 Company
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.webFormRow}>
+                <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>
+                  {shopFormBadge === 'shop' ? 'Shop Name:' : 'Company Name:'} <Text style={{ color: '#FF453A' }}>*</Text>
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                  value={shopFormName}
+                  onChangeText={setShopFormName}
+                  placeholder={shopFormBadge === 'shop' ? 'e.g. Apex Auto Detailing & Wash Shop' : 'e.g. Apex Detailing Hub Pvt Ltd'}
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+              </View>
+
+              <View style={styles.webFormRow}>
+                <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Shop Contact Number:</Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                  value={shopFormPhone}
+                  onChangeText={setShopFormPhone}
+                  keyboardType="phone-pad"
+                  placeholder="+91 XXXXX XXXXX"
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+              </View>
+
+              <View style={styles.webFormRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary, marginBottom: 0 }]}>Shop Address / Location:</Text>
+                  <TouchableOpacity
+                    onPress={handleLocateShopAddress}
+                    disabled={isLocating}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(0, 132, 255, 0.12)' }}
+                  >
+                    {isLocating ? (
+                      <ActivityIndicator size="small" color="#0084FF" />
+                    ) : (
+                      <MaterialCommunityIcons name="crosshairs-gps" size={13} color="#0084FF" />
+                    )}
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#0084FF' }}>GPS Pin</Text>
+                  </TouchableOpacity>
+                </View>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                  value={shopFormAddress}
+                  onChangeText={setShopFormAddress}
+                  placeholder="Shop number, street, market area..."
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+              </View>
+
+              <View style={styles.webFormRow}>
+                <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Shop Working Hours:</Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                  value={shopFormHours}
+                  onChangeText={setShopFormHours}
+                  placeholder="e.g. 09:00 AM - 09:00 PM"
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+              </View>
+
+              <View style={styles.webFormRow}>
+                <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Shop Specialty / Description:</Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, minHeight: 62, textAlignVertical: 'top' }]}
+                  value={shopFormDesc}
+                  onChangeText={setShopFormDesc}
+                  multiline={true}
+                  numberOfLines={2}
+                  placeholder="Describe services offered at your shop..."
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+              </View>
+
+              <View style={styles.prettyFormActionRow}>
+                <TouchableOpacity
+                  onPress={handleRegisterShopForm}
+                  disabled={isRegisteringShop}
+                  style={[styles.prettyFormSaveBtn, { backgroundColor: '#05c279', opacity: isRegisteringShop ? 0.7 : 1 }]}
+                >
+                  {isRegisteringShop ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <MaterialCommunityIcons name="storefront-check" size={16} color="#FFFFFF" />
+                      <Text style={styles.prettyFormSaveBtnText}>
+                        {hasCompany
+                          ? (shopFormBadge === 'shop' ? 'Save Shop Details' : 'Update Business')
+                          : (shopFormBadge === 'shop' ? 'Register as a Shop' : 'Register Company')}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                {hasCompany && (
+                  <TouchableOpacity
+                    onPress={() => setOpenProfileSection(null)}
+                    style={[styles.prettyFormCancelBtn, { borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                  >
+                    <Text style={[styles.prettyFormCancelBtnText, { color: activeTheme.textSecondary }]}>Cancel</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          )}
         </GlassCard>
 
         {/* 4. Branch Locations Card (Matches Web Branch Locations in profile.php) */}
@@ -8977,21 +9325,65 @@ function ProviderAppContent() {
               ]}
             >
               <View style={styles.modalTitleRow}>
-                <MaterialCommunityIcons name="office-building" size={20} color="#05c279" />
+                <MaterialCommunityIcons
+                  name={companyModalBadge === 'shop' ? 'storefront-outline' : 'office-building'}
+                  size={20}
+                  color="#05c279"
+                />
                 <Text style={[styles.modalTitle, { color: activeTheme.textPrimary, marginLeft: 8 }]}>
-                  Register Company Name
+                  {companyModalBadge === 'shop' ? 'Register as a Shop' : 'Register Company Name'}
                 </Text>
               </View>
-              <Text style={[styles.modalSubDesc, { color: activeTheme.textSecondary, marginBottom: 16 }]}>
-                Registering a company name will convert your account to a Company Provider and unlock multi-branch management.
+              <Text style={[styles.modalSubDesc, { color: activeTheme.textSecondary, marginBottom: 14 }]}>
+                {companyModalBadge === 'shop'
+                  ? 'Registering a shop converts your account to a Shop Owner and unlocks multi-branch and staff management.'
+                  : 'Registering a company name converts your account to a Company Provider and unlocks multi-branch management.'}
               </Text>
 
               <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" bounces={false}>
               <View style={styles.modalForm}>
-                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Company / Business Name *</Text>
+                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>Business Type</Text>
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
+                  <TouchableOpacity
+                    onPress={() => setCompanyModalBadge('shop')}
+                    style={[
+                      styles.genderPillBtn,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: companyModalBadge === 'shop' ? '#05c279' : activeTheme.tableHeaderBg,
+                        borderColor: companyModalBadge === 'shop' ? '#05c279' : activeTheme.cardBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: companyModalBadge === 'shop' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                      🏪 Shop
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => setCompanyModalBadge('company')}
+                    style={[
+                      styles.genderPillBtn,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: companyModalBadge === 'company' ? '#05c279' : activeTheme.tableHeaderBg,
+                        borderColor: companyModalBadge === 'company' ? '#05c279' : activeTheme.cardBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: companyModalBadge === 'company' ? '#FFFFFF' : activeTheme.textPrimary, fontWeight: '700', fontSize: 12 }}>
+                      🏢 Company
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary }]}>
+                  {companyModalBadge === 'shop' ? 'Shop Name *' : 'Company / Business Name *'}
+                </Text>
                 <TextInput
                   style={[styles.modalInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
-                  placeholder="e.g. Apex Detailing Hub Pvt Ltd"
+                  placeholder={companyModalBadge === 'shop' ? 'e.g. Apex Auto Detailing Shop' : 'e.g. Apex Detailing Hub Pvt Ltd'}
                   placeholderTextColor={activeTheme.textSecondary}
                   value={newCompanyName}
                   onChangeText={setNewCompanyName}
@@ -9006,7 +9398,9 @@ function ProviderAppContent() {
                     {isRegisteringCompany ? (
                       <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
-                      <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>Register Company</Text>
+                      <Text style={[styles.modalBtnText, { color: '#FFFFFF' }]}>
+                        {companyModalBadge === 'shop' ? 'Register Shop' : 'Register Company'}
+                      </Text>
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity

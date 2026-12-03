@@ -1270,12 +1270,13 @@ export async function saveProviderBankAccountApi(
 }
 
 /**
- * Register Company for Provider
+ * Register Shop or Company for Provider
  */
 export async function registerCompanyApi(
   providerId: number,
-  companyName: string
-): Promise<{ success: boolean; message: string; company_name?: string }> {
+  companyName: string,
+  companyBadge: 'company' | 'shop' = 'company'
+): Promise<{ success: boolean; message: string; company_name?: string; company_badge?: 'company' | 'shop' }> {
   try {
     const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php`, {
       method: 'POST',
@@ -1288,6 +1289,8 @@ export async function registerCompanyApi(
         action: 'register_company',
         provider_id: providerId,
         company_name: companyName.trim(),
+        badge: companyBadge,
+        company_badge: companyBadge,
       }),
     });
 
@@ -1296,16 +1299,17 @@ export async function registerCompanyApi(
       if (json.status === 'success') {
         return {
           success: true,
-          message: json.message || 'Company registered successfully!',
+          message: json.message || `${companyBadge === 'shop' ? 'Shop' : 'Company'} registered successfully!`,
           company_name: json.company_name,
+          company_badge: json.company_badge || companyBadge,
         };
       }
-      return { success: false, message: json.message || 'Failed to register company' };
+      return { success: false, message: json.message || 'Failed to register business' };
     }
   } catch (e) {
-    console.log('[Provider API] Error registering company:', e);
+    console.log('[Provider API] Error registering shop/company:', e);
   }
-  return { success: false, message: 'Network error registering company' };
+  return { success: false, message: 'Network error registering business' };
 }
 
 /**
