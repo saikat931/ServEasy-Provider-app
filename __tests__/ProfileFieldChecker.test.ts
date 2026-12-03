@@ -12,6 +12,7 @@ jest.mock('react-native', () => ({
 }));
 
 jest.mock('../src/services/api', () => ({
+  clearProviderPushTokenApi: jest.fn(async () => true),
   fetchProviderBookingsApi: jest.fn(async () => []),
   getStoredProviderUser: jest.fn(async () => null),
   saveProviderPushTokenApi: jest.fn(async () => true),
@@ -20,6 +21,7 @@ jest.mock('../src/services/api', () => ({
 const mockScheduleNotificationAsync = jest.fn(async (req: any) => req.identifier);
 const mockCancelScheduledNotificationAsync = jest.fn(async (_id: string) => {});
 const mockGetAllScheduledNotificationsAsync = jest.fn(async () => [] as any[]);
+const mockGetExpoPushTokenAsync = jest.fn(async () => ({ data: 'ExponentPushToken[test-token-123]' }));
 const mockGetPermissionsAsync = jest.fn(async () => ({ granted: true, status: 'granted', canAskAgain: true }));
 const mockSetNotificationChannelAsync = jest.fn(async () => {});
 
@@ -30,6 +32,7 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
   getPermissionsAsync: mockGetPermissionsAsync,
   requestPermissionsAsync: mockGetPermissionsAsync,
+  getExpoPushTokenAsync: mockGetExpoPushTokenAsync,
   setNotificationChannelAsync: mockSetNotificationChannelAsync,
   scheduleNotificationAsync: mockScheduleNotificationAsync,
   cancelScheduledNotificationAsync: mockCancelScheduledNotificationAsync,
@@ -170,5 +173,19 @@ describe('ProfileFieldChecker & 30-minute staggered notifications', () => {
     profile.about_me = 'Updated bio';
     await NotificationService.syncProfileCompletionReminders(1, profile);
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledWith('profile-reminder-landmark');
+  });
+
+  it('skips duplicate local alarms when remote FCM push token is synced and cleans up on logout', async () => {
+    const profile = buildCompleteProfile();
+    profile.landmark = '';
+
+    await NotificationService.registerAndSyncPushToken(1);
+    await NotificationService.syncProfileCompletionReminders(1, profile);
+
+    expect(mockScheduleNotificationAsync).not.toHaveBeenCalled();
+
+    await NotificationService.cancelProfileReminderNotifications(1);
+    await NotificationService.syncProfileCompletionReminders(1, profile);
+    expect(mockScheduleNotificationAsync).toHaveBeenCalledTimes(1);
   });
 });

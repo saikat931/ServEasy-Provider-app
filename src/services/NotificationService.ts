@@ -1,6 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  clearProviderPushTokenApi,
   fetchProviderBookingsApi,
   getStoredProviderUser,
   ProviderProfileData,
@@ -15,6 +16,7 @@ export const PROFILE_REMINDERS_CHANNEL_ID = 'profile-reminders';
 export const PROFILE_REMINDER_INTERVAL_MS = 30 * 60 * 1000;
 const PROFILE_REMINDER_PREFIX = 'profile-reminder-';
 const PROFILE_REMINDER_SIG_PREFIX = '@serveasy_profile_reminder_sig_';
+const REMOTE_PUSH_SYNC_PREFIX = '@serveasy_remote_push_synced_';
 const PROVIDER_ALERTS_KEY_PREFIX = 'serveasy_provider_alerts_';
 
 function getNotificationsModule(): typeof import('expo-notifications') | null {
@@ -240,6 +242,8 @@ export async function clearPendingBookingsNotification(): Promise<void> {
 class NotificationServiceManager {
   private isInitialized = false;
   private profileReminderSyncQueue: Promise<void> = Promise.resolve();
+  private pushTokenSyncPromise: Promise<boolean> | null = null;
+  private hasRemotePushSynced = false;
 
   /**
    * Configure foreground notification handler, Android channel, permissions,
@@ -306,36 +310,50 @@ class NotificationServiceManager {
     const Notifications = getNotificationsModule();
     if (!Notifications || !Notifications.getExpoPushTokenAsync) return null;
 
-    try {
-      await ensurePendingBookingsChannel(Notifications);
-      const granted = await ensureNotificationPermission(Notifications, true);
-      if (!granted) return null;
-
-      let projectId = 'fc1a7de7-01d6-47ae-8bd8-66afc8dfade4';
+    let resolvedToken: string | null = null;
+    const syncWork = (async (): Promise<boolean> => {
       try {
-        const Constants = require('expo-constants')?.default || require('expo-constants');
-        const configuredId =
-          Constants?.expoConfig?.extra?.eas?.projectId ||
-          Constants?.easConfig?.projectId;
-        if (configuredId) projectId = configuredId;
-      } catch (_) {}
+        await ensurePendingBookingsChannel(Notifications);
+        await ensureProfileRemindersChannel(Notifications);
+        const granted = await ensureNotificationPermission(Notifications, true);
+        if (!granted) return false;
 
-      const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
-      const token = tokenRes?.data;
-      if (token) {
-        await saveProviderPushTokenApi(providerId, token);
-        return token;
+        let projectId = 'fc1a7de7-01d6-47ae-8bd8-66afc8dfade4';
+        try {
+          const Constants = require('expo-constants')?.default || require('expo-constants');
+          const configuredId =
+            Constants?.expoConfig?.extra?.eas?.projectId ||
+            Constants?.easConfig?.projectId;
+          if (configuredId) projectId = configuredId;
+        } catch (_) {}
+
+        const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+        const token = tokenRes?.data;
+        if (token) {
+          resolvedToken = token;
+          const saved = await saveProviderPushTokenApi(providerId, token);
+          this.hasRemotePushSynced = saved;
+          if (saved) {
+            await AsyncStorage.setItem(`${REMOTE_PUSH_SYNC_PREFIX}${providerId}`, '1').catch(() => {});
+          }
+          return saved;
+        }
+      } catch (err) {
+        // Non-fatal if FCM V1 credentials are not configured on the build yet
+        console.warn('[NotificationService] Push token registration skipped/unavailable:', err);
       }
-    } catch (err) {
-      // Non-fatal if FCM V1 credentials are not configured on the build yet
-      console.warn('[NotificationService] Push token registration skipped/unavailable:', err);
-    }
-    return null;
+      return false;
+    })();
+
+    this.pushTokenSyncPromise = syncWork;
+    await syncWork;
+    return resolvedToken;
   }
 
   /**
    * Audit provider profile fields and schedule 30-minute staggered reminders
-   * (+30m, +60m, +90m, ...) for every blank field, cancelling reminders for completed fields.
+   * (+30m, +60m, +90m, ...) when remote FCM push is unavailable; otherwise let
+   * the backend cron dispatch remote FCM notifications even when the app is closed.
    */
   public syncProfileCompletionReminders(
     providerId: number,
@@ -361,7 +379,23 @@ class NotificationServiceManager {
       return;
     }
 
+    if (this.pushTokenSyncPromise) {
+      await this.pushTokenSyncPromise.catch(() => false);
+    }
+
+    const remoteSyncedFlag =
+      this.hasRemotePushSynced ||
+      (await AsyncStorage.getItem(`${REMOTE_PUSH_SYNC_PREFIX}${providerId}`).catch(() => null)) === '1';
+
     const sigKey = `${PROFILE_REMINDER_SIG_PREFIX}${providerId}`;
+
+    // Remote backend cron -> FCM handles closed-app reminders cleanly without duplicates once token is synced
+    if (remoteSyncedFlag) {
+      await cancelAllProfileReminderNotifications(Notifications);
+      await AsyncStorage.removeItem(sigKey).catch(() => {});
+      return;
+    }
+
     const missingFields = getMissingProviderProfileFields(profile);
     if (missingFields.length === 0) {
       await cancelAllProfileReminderNotifications(Notifications);
@@ -438,12 +472,18 @@ class NotificationServiceManager {
    * Cancel all scheduled profile reminder notifications (e.g. on logout).
    */
   public async cancelProfileReminderNotifications(providerId?: number | null): Promise<void> {
+    this.hasRemotePushSynced = false;
+    this.pushTokenSyncPromise = null;
     const Notifications = getNotificationsModule();
     if (Notifications) {
       await cancelAllProfileReminderNotifications(Notifications);
     }
     if (providerId) {
-      await AsyncStorage.removeItem(`${PROFILE_REMINDER_SIG_PREFIX}${providerId}`).catch(() => {});
+      await Promise.all([
+        AsyncStorage.removeItem(`${PROFILE_REMINDER_SIG_PREFIX}${providerId}`).catch(() => {}),
+        AsyncStorage.removeItem(`${REMOTE_PUSH_SYNC_PREFIX}${providerId}`).catch(() => {}),
+        clearProviderPushTokenApi(providerId).catch(() => false),
+      ]);
     }
   }
 

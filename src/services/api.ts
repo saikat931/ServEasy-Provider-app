@@ -1445,16 +1445,20 @@ export async function fetchProviderLiveLocationApi(
 /**
  * Persist the device's Expo push token so incoming bookings wake closed/backgrounded phones.
  */
-export async function saveProviderPushTokenApi(
+async function postProviderPushTokenAction(
   providerId: number,
-  expoPushToken: string
+  action: 'save_push_token' | 'clear_push_token',
+  expoPushToken?: string
 ): Promise<boolean> {
-  if (!providerId || !expoPushToken) return false;
+  if (!providerId) return false;
+  if (action === 'save_push_token' && !expoPushToken) return false;
   try {
     const formData = new URLSearchParams();
-    formData.append('action', 'save_push_token');
+    formData.append('action', action);
     formData.append('provider_id', String(providerId));
-    formData.append('expo_push_token', expoPushToken);
+    if (expoPushToken) {
+      formData.append('expo_push_token', expoPushToken);
+    }
 
     const authHeaders = await getAuthHeaders(providerId);
     const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php`, {
@@ -1470,9 +1474,20 @@ export async function saveProviderPushTokenApi(
       return json.status === 'success';
     }
   } catch (e) {
-    console.log('[Provider API] Error saving push token:', e);
+    console.log(`[Provider API] Error in ${action}:`, e);
   }
   return false;
+}
+
+export async function saveProviderPushTokenApi(
+  providerId: number,
+  expoPushToken: string
+): Promise<boolean> {
+  return postProviderPushTokenAction(providerId, 'save_push_token', expoPushToken);
+}
+
+export async function clearProviderPushTokenApi(providerId: number): Promise<boolean> {
+  return postProviderPushTokenAction(providerId, 'clear_push_token');
 }
 
 
