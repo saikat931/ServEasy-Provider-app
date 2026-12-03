@@ -1,9 +1,21 @@
 import { AppState, Platform } from 'react-native';
-import { fetchProviderBookingsApi, getStoredProviderUser, saveProviderPushTokenApi } from './api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  fetchProviderBookingsApi,
+  getStoredProviderUser,
+  ProviderProfileData,
+  saveProviderPushTokenApi,
+} from './api';
+import { getMissingProviderProfileFields } from './ProfileFieldChecker';
 
 export const PENDING_BOOKINGS_NOTIFICATION_ID = 'pending-bookings-alert';
 export const PENDING_BOOKINGS_CHANNEL_ID = 'pending-bookings';
 export const PENDING_BOOKINGS_BG_TASK = 'serveasy-pending-bookings-bg-task';
+export const PROFILE_REMINDERS_CHANNEL_ID = 'profile-reminders';
+export const PROFILE_REMINDER_INTERVAL_MS = 30 * 60 * 1000;
+const PROFILE_REMINDER_PREFIX = 'profile-reminder-';
+const PROFILE_REMINDER_SIG_PREFIX = '@serveasy_profile_reminder_sig_';
+const PROVIDER_ALERTS_KEY_PREFIX = 'serveasy_provider_alerts_';
 
 function getNotificationsModule(): typeof import('expo-notifications') | null {
   try {
@@ -47,6 +59,88 @@ async function ensurePendingBookingsChannel(Notifications: typeof import('expo-n
   }
 }
 
+async function ensureProfileRemindersChannel(Notifications: typeof import('expo-notifications')): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Notifications.setNotificationChannelAsync(PROFILE_REMINDERS_CHANNEL_ID, {
+      name: 'Profile Completion Reminders',
+      description: 'Reminds you every 30 minutes when any profile field is still blank.',
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 150, 250],
+      enableVibrate: true,
+      showBadge: true,
+      sound: 'default',
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    });
+  } catch (err) {
+    console.warn('[NotificationService] Failed to set profile reminders channel:', err);
+  }
+}
+
+async function ensureNotificationPermission(
+  Notifications: typeof import('expo-notifications'),
+  requestIfNeeded = true
+): Promise<boolean> {
+  try {
+    const perms = await Notifications.getPermissionsAsync();
+    if (perms.granted || perms.status === 'granted') {
+      return true;
+    }
+    if (requestIfNeeded && perms.canAskAgain !== false) {
+      const req = await Notifications.requestPermissionsAsync();
+      return Boolean(req.granted || req.status === 'granted');
+    }
+  } catch (err) {
+    console.warn('[NotificationService] Permission check error:', err);
+  }
+  return false;
+}
+
+async function cancelAllProfileReminderNotifications(
+  Notifications: typeof import('expo-notifications')
+): Promise<void> {
+  try {
+    if (!Notifications.getAllScheduledNotificationsAsync || !Notifications.cancelScheduledNotificationAsync) {
+      return;
+    }
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const targets = scheduled.filter(
+      (req) =>
+        req?.identifier?.startsWith(PROFILE_REMINDER_PREFIX) ||
+        req?.content?.data?.type === 'profile_incomplete'
+    );
+    await Promise.all(
+      targets.map((req) => Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {}))
+    );
+  } catch (err) {
+    console.warn('[NotificationService] Failed to cancel profile reminders:', err);
+  }
+}
+
+async function recordProfileReminderInAlerts(providerId: number, data: Record<string, any>): Promise<void> {
+  if (!providerId || !data?.fieldKey) return;
+  try {
+    const storageKey = `${PROVIDER_ALERTS_KEY_PREFIX}${providerId}`;
+    const raw = await AsyncStorage.getItem(storageKey);
+    const list: Array<Record<string, any>> = raw ? JSON.parse(raw) : [];
+    const fieldLabel = String(data.fieldLabel || data.fieldKey);
+    const alertId = `profile_missing_${String(data.fieldKey)}`;
+    const nextItem = {
+      id: alertId,
+      title: `Missing Profile Info: ${fieldLabel}`,
+      message: `Your "${fieldLabel}" is still blank in your Provider Profile. Tap to complete it.`,
+      type: 'profile',
+      timestamp: new Date().toISOString(),
+      profileSection: data.profileSection ? String(data.profileSection) : 'personal',
+      fieldKey: String(data.fieldKey),
+      read: false,
+    };
+    const filtered = list.filter((item) => item?.id !== alertId);
+    const updated = [nextItem, ...filtered].slice(0, 100);
+    await AsyncStorage.setItem(storageKey, JSON.stringify(updated));
+  } catch (_) {}
+}
+
 /**
  * Display or update the system notification bar alert for pending bookings.
  */
@@ -60,8 +154,8 @@ export async function showPendingBookingsNotification(pendingCount: number): Pro
   if (!Notifications) return;
 
   try {
-    const perms = await Notifications.getPermissionsAsync();
-    if (!perms.granted && perms.status !== 'granted') {
+    const granted = await ensureNotificationPermission(Notifications, false);
+    if (!granted) {
       return;
     }
 
@@ -145,6 +239,7 @@ export async function clearPendingBookingsNotification(): Promise<void> {
 
 class NotificationServiceManager {
   private isInitialized = false;
+  private profileReminderSyncQueue: Promise<void> = Promise.resolve();
 
   /**
    * Configure foreground notification handler, Android channel, permissions,
@@ -174,6 +269,7 @@ class NotificationServiceManager {
       }
 
       await ensurePendingBookingsChannel(Notifications);
+      await ensureProfileRemindersChannel(Notifications);
 
       const currentPerms = await Notifications.getPermissionsAsync();
       if (!currentPerms.granted && currentPerms.canAskAgain !== false) {
@@ -212,12 +308,7 @@ class NotificationServiceManager {
 
     try {
       await ensurePendingBookingsChannel(Notifications);
-      const perms = await Notifications.getPermissionsAsync();
-      let granted = perms.granted || perms.status === 'granted';
-      if (!granted && perms.canAskAgain !== false) {
-        const req = await Notifications.requestPermissionsAsync();
-        granted = req.granted || req.status === 'granted';
-      }
+      const granted = await ensureNotificationPermission(Notifications, true);
       if (!granted) return null;
 
       let projectId = 'fc1a7de7-01d6-47ae-8bd8-66afc8dfade4';
@@ -243,9 +334,128 @@ class NotificationServiceManager {
   }
 
   /**
-   * Subscribe to incoming push notifications delivered while the JS runtime is awake.
+   * Audit provider profile fields and schedule 30-minute staggered reminders
+   * (+30m, +60m, +90m, ...) for every blank field, cancelling reminders for completed fields.
    */
-  public subscribeToForegroundNotification(onBookingPush: (data: Record<string, any>) => void): () => void {
+  public syncProfileCompletionReminders(
+    providerId: number,
+    profile: ProviderProfileData | null
+  ): Promise<void> {
+    this.profileReminderSyncQueue = this.profileReminderSyncQueue
+      .then(() => this.runProfileReminderSync(providerId, profile))
+      .catch((err) => {
+        console.warn('[NotificationService] Profile reminder sync error:', err);
+      });
+    return this.profileReminderSyncQueue;
+  }
+
+  private async runProfileReminderSync(
+    providerId: number,
+    profile: ProviderProfileData | null
+  ): Promise<void> {
+    const Notifications = getNotificationsModule();
+    if (!Notifications || !Notifications.scheduleNotificationAsync) return;
+
+    if (!providerId || !profile) {
+      await cancelAllProfileReminderNotifications(Notifications);
+      return;
+    }
+
+    const sigKey = `${PROFILE_REMINDER_SIG_PREFIX}${providerId}`;
+    const missingFields = getMissingProviderProfileFields(profile);
+    if (missingFields.length === 0) {
+      await cancelAllProfileReminderNotifications(Notifications);
+      await AsyncStorage.removeItem(sigKey).catch(() => {});
+      return;
+    }
+
+    const granted = await ensureNotificationPermission(Notifications, true);
+    if (!granted) {
+      return;
+    }
+
+    const nextSig = missingFields.map((f) => f.key).join(',');
+    const [storedSig, scheduledList] = await Promise.all([
+      AsyncStorage.getItem(sigKey).catch(() => null),
+      Notifications.getAllScheduledNotificationsAsync
+        ? Notifications.getAllScheduledNotificationsAsync().catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const remainingScheduledCount = scheduledList.filter(
+      (req) =>
+        req?.identifier?.startsWith(PROFILE_REMINDER_PREFIX) ||
+        req?.content?.data?.type === 'profile_incomplete'
+    ).length;
+
+    // Keep the running 30-minute schedule untouched unless blank fields changed or the cycle finished
+    if (storedSig === nextSig && remainingScheduledCount > 0) {
+      return;
+    }
+
+    await ensureProfileRemindersChannel(Notifications);
+    await cancelAllProfileReminderNotifications(Notifications);
+    await AsyncStorage.setItem(sigKey, nextSig).catch(() => {});
+
+    const baseTime = Date.now();
+    for (let idx = 0; idx < missingFields.length; idx++) {
+      const field = missingFields[idx];
+      const delayMs = (idx + 1) * PROFILE_REMINDER_INTERVAL_MS;
+      const fireDate = new Date(baseTime + delayMs);
+      const trigger: import('expo-notifications').DateTriggerInput = {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: fireDate,
+        ...(Platform.OS === 'android' ? { channelId: PROFILE_REMINDERS_CHANNEL_ID } : {}),
+      };
+
+      try {
+        await Notifications.scheduleNotificationAsync({
+          identifier: `${PROFILE_REMINDER_PREFIX}${field.key}`,
+          content: {
+            title: `Missing Profile Info: ${field.label}`,
+            body: `Your "${field.label}" is still blank in your Provider Profile (${idx + 1} of ${missingFields.length} blank). Tap to fill it now.`,
+            sound: 'default',
+            priority: Notifications.AndroidNotificationPriority.HIGH,
+            color: '#0084FF',
+            data: {
+              type: 'profile_incomplete',
+              actionTab: 'profile',
+              fieldKey: field.key,
+              fieldLabel: field.label,
+              profileSection: field.target,
+              missingCount: missingFields.length,
+            },
+          },
+          trigger,
+        });
+      } catch (schedErr) {
+        console.warn(`[NotificationService] Failed to schedule profile reminder for ${field.key}:`, schedErr);
+      }
+    }
+  }
+
+  /**
+   * Cancel all scheduled profile reminder notifications (e.g. on logout).
+   */
+  public async cancelProfileReminderNotifications(providerId?: number | null): Promise<void> {
+    const Notifications = getNotificationsModule();
+    if (Notifications) {
+      await cancelAllProfileReminderNotifications(Notifications);
+    }
+    if (providerId) {
+      await AsyncStorage.removeItem(`${PROFILE_REMINDER_SIG_PREFIX}${providerId}`).catch(() => {});
+    }
+  }
+
+  public recordProfileReminderInAlerts = recordProfileReminderInAlerts;
+
+  /**
+   * Subscribe to incoming push/scheduled notifications delivered while the JS runtime is awake.
+   */
+  public subscribeToForegroundNotification(
+    onBookingPush: (data: Record<string, any>) => void,
+    onProfileReminder?: (data: Record<string, any>) => void
+  ): () => void {
     const Notifications = getNotificationsModule();
     if (!Notifications || !Notifications.addNotificationReceivedListener) return () => {};
 
@@ -253,7 +463,10 @@ class NotificationServiceManager {
     try {
       sub = Notifications.addNotificationReceivedListener((notification) => {
         const data = notification?.request?.content?.data as Record<string, any> | undefined;
-        if (data && (data.type === 'pending_bookings' || data.actionTab === 'bookings')) {
+        if (!data) return;
+        if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
+          onProfileReminder?.(data);
+        } else if (data.type === 'pending_bookings' || data.actionTab === 'bookings') {
           onBookingPush(data);
         }
       });
@@ -271,9 +484,21 @@ class NotificationServiceManager {
   /**
    * Subscribe to notification taps and handle any initial notification that launched the app.
    */
-  public subscribeToNotificationTap(onOpenPendingBookings: (data?: Record<string, any>) => void): () => void {
+  public subscribeToNotificationTap(
+    onOpenPendingBookings: (data?: Record<string, any>) => void,
+    onOpenProfileReminder?: (data?: Record<string, any>) => void
+  ): () => void {
     const Notifications = getNotificationsModule();
     if (!Notifications) return () => {};
+
+    const dispatchTap = (data?: Record<string, any>) => {
+      if (!data) return;
+      if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
+        onOpenProfileReminder?.(data);
+      } else if (data.actionTab === 'bookings' || data.type === 'pending_bookings') {
+        onOpenPendingBookings(data);
+      }
+    };
 
     let isDisposed = false;
     (async () => {
@@ -283,9 +508,16 @@ class NotificationServiceManager {
             ? await Notifications.getLastNotificationResponseAsync()
             : Notifications.getLastNotificationResponse?.()) ?? null;
         const lastData = lastResponse?.notification?.request?.content?.data as Record<string, any> | undefined;
-        if (!isDisposed && (lastData?.actionTab === 'bookings' || lastData?.type === 'pending_bookings')) {
-          onOpenPendingBookings(lastData);
-          Notifications.clearLastNotificationResponse?.();
+        if (!isDisposed && lastData) {
+          dispatchTap(lastData);
+          if (
+            lastData.actionTab === 'bookings' ||
+            lastData.type === 'pending_bookings' ||
+            lastData.actionTab === 'profile' ||
+            lastData.type === 'profile_incomplete'
+          ) {
+            Notifications.clearLastNotificationResponse?.();
+          }
         }
       } catch (_) {}
     })();
@@ -294,9 +526,7 @@ class NotificationServiceManager {
     try {
       sub = Notifications.addNotificationResponseReceivedListener((response) => {
         const data = response?.notification?.request?.content?.data as Record<string, any> | undefined;
-        if (data?.actionTab === 'bookings' || data?.type === 'pending_bookings') {
-          onOpenPendingBookings(data);
-        }
+        dispatchTap(data);
       });
     } catch (err) {
       console.warn('[NotificationService] Listener setup error:', err);

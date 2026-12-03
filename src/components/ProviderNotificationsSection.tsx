@@ -20,6 +20,8 @@ export interface StoredAlertItem {
   timestamp: string; // ISO string
   bookingId?: number;
   bookingNumber?: string;
+  profileSection?: string;
+  fieldKey?: string;
   read: boolean;
 }
 
@@ -28,6 +30,7 @@ interface ProviderNotificationsSectionProps {
   providerId?: number | null;
   bookings: ProviderBooking[];
   onNavigateToBooking?: (bookingNumber: string) => void;
+  onNavigateToProfile?: (profileSection?: string) => void;
   onOpenRingtoneSettings?: () => void;
   onNavigateBack?: () => void;
 }
@@ -39,6 +42,7 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
   providerId,
   bookings,
   onNavigateToBooking,
+  onNavigateToProfile,
   onOpenRingtoneSettings,
   onNavigateBack,
 }) => {
@@ -258,6 +262,7 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
         ) : (
           filteredAlerts.map((item) => {
             const isBooking = item.type === 'booking';
+            const isProfile = item.type === 'profile';
             const isUnread = !item.read;
 
             return (
@@ -267,6 +272,8 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
                   markSingleRead(item.id);
                   if (item.bookingNumber && onNavigateToBooking) {
                     onNavigateToBooking(item.bookingNumber);
+                  } else if (isProfile && onNavigateToProfile) {
+                    onNavigateToProfile(item.profileSection);
                   }
                 }}
                 activeOpacity={0.8}
@@ -291,6 +298,8 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
                         {
                           backgroundColor: isBooking
                             ? 'rgba(48, 209, 88, 0.14)'
+                            : isProfile
+                            ? 'rgba(255, 159, 10, 0.16)'
                             : 'rgba(0, 132, 255, 0.14)',
                         },
                       ]}
@@ -299,10 +308,12 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
                         name={
                           isBooking
                             ? (item.title.includes('New') ? 'bell-ring' : 'calendar-check')
+                            : isProfile
+                            ? 'account-alert-outline'
                             : 'shield-check'
                         }
                         size={20}
-                        color={isBooking ? '#30D158' : '#0084FF'}
+                        color={isBooking ? '#30D158' : isProfile ? '#FF9F0A' : '#0084FF'}
                       />
                     </View>
 
@@ -323,6 +334,12 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
                       {item.bookingNumber && (
                         <View style={styles.bookingActionPill}>
                           <Text style={styles.bookingActionText}>View Booking #{item.bookingNumber} →</Text>
+                        </View>
+                      )}
+
+                      {isProfile && !item.bookingNumber && (
+                        <View style={[styles.bookingActionPill, { backgroundColor: 'rgba(255, 159, 10, 0.14)' }]}>
+                          <Text style={[styles.bookingActionText, { color: '#FF9F0A' }]}>Complete Profile →</Text>
                         </View>
                       )}
                     </View>

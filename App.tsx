@@ -1261,39 +1261,80 @@ function ProviderAppContent() {
   const activeProviderIdRef = useRef(activeProviderId);
   activeProviderIdRef.current = activeProviderId;
 
+  const navigateToProfileSection = useCallback((target?: string) => {
+    setActiveSection('profile');
+    if (!target) return;
+    if (target === 'phone_modal') {
+      setPhoneModalVisible(true);
+    } else if (target === 'address_modal') {
+      setAddressModalVisible(true);
+    } else if (target === 'kyc_modal') {
+      setKycModalVisible(true);
+    } else if (target === 'selfie_modal') {
+      setSelfieModalVisible(true);
+    } else if (target === 'bank_modal') {
+      setBankModalVisible(true);
+    } else {
+      setOpenProfileSection(target);
+    }
+  }, []);
+
   useEffect(() => {
     NotificationService.initialize();
 
-    const unsubscribeTap = NotificationService.subscribeToNotificationTap((data) => {
-      setBookingFilter('pending');
-      setActiveSection('bookings');
-      NotificationService.clearPendingBookingsNotification();
-      const tappedId = Number(data?.booking_id || 0);
-      if (tappedId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(tappedId)) {
-        triggerIncomingBookingAlert(
-          tappedId,
-          String(data?.booking_number || `#${tappedId}`),
-          String(data?.customer_name || 'Customer')
-        );
+    const unsubscribeTap = NotificationService.subscribeToNotificationTap(
+      (data) => {
+        setBookingFilter('pending');
+        setActiveSection('bookings');
+        NotificationService.clearPendingBookingsNotification();
+        const tappedId = Number(data?.booking_id || 0);
+        if (tappedId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(tappedId)) {
+          triggerIncomingBookingAlert(
+            tappedId,
+            String(data?.booking_number || `#${tappedId}`),
+            String(data?.customer_name || 'Customer')
+          );
+        }
+        if (activeProviderIdRef.current) {
+          loadLiveDataRef.current(false);
+        }
+      },
+      (data) => {
+        if (activeProviderIdRef.current && data) {
+          NotificationService.recordProfileReminderInAlerts(activeProviderIdRef.current, data);
+        }
+        navigateToProfileSection(data?.profileSection ? String(data.profileSection) : undefined);
       }
-      if (activeProviderIdRef.current) {
-        loadLiveDataRef.current(false);
-      }
-    });
+    );
 
-    const unsubscribeForegroundPush = NotificationService.subscribeToForegroundNotification((data) => {
-      const pushId = Number(data?.booking_id || 0);
-      if (pushId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(pushId)) {
-        triggerIncomingBookingAlert(
-          pushId,
-          String(data?.booking_number || `#${pushId}`),
-          String(data?.customer_name || 'Customer')
-        );
+    const unsubscribeForegroundPush = NotificationService.subscribeToForegroundNotification(
+      (data) => {
+        const pushId = Number(data?.booking_id || 0);
+        if (pushId && isOnDutyRef.current && providerRoleRef.current !== 'staff' && !mutedBookingIdsRef.current.has(pushId)) {
+          triggerIncomingBookingAlert(
+            pushId,
+            String(data?.booking_number || `#${pushId}`),
+            String(data?.customer_name || 'Customer')
+          );
+        }
+        if (activeProviderIdRef.current) {
+          loadLiveDataRef.current(false);
+        }
+      },
+      (data) => {
+        if (activeProviderIdRef.current) {
+          NotificationService.recordProfileReminderInAlerts(activeProviderIdRef.current, data);
+        }
+        const fieldLabel = String(data?.fieldLabel || 'Profile field');
+        setLiveToast({
+          id: Date.now(),
+          title: `📝 Missing: ${fieldLabel}`,
+          message: `Your "${fieldLabel}" field is still blank. Tap to complete your profile.`,
+          type: 'info',
+          actionTab: 'profile',
+        });
       }
-      if (activeProviderIdRef.current) {
-        loadLiveDataRef.current(false);
-      }
-    });
+    );
 
     const appStateSub = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'background') {
@@ -1314,12 +1355,17 @@ function ProviderAppContent() {
       unsubscribeForegroundPush();
       appStateSub.remove();
     };
-  }, [triggerIncomingBookingAlert]);
+  }, [navigateToProfileSection, triggerIncomingBookingAlert]);
 
   useEffect(() => {
     if (!activeProviderId) return;
     NotificationService.registerAndSyncPushToken(activeProviderId);
   }, [activeProviderId]);
+
+  useEffect(() => {
+    if (!activeProviderId || !profileData) return;
+    NotificationService.syncProfileCompletionReminders(activeProviderId, profileData);
+  }, [activeProviderId, profileData]);
 
   useEffect(() => {
     if (!activeProviderId || pendingCount <= 0) {
@@ -1508,6 +1554,7 @@ function ProviderAppContent() {
       Vibration.cancel();
       RingtoneService.stopRinging();
       NotificationService.clearPendingBookingsNotification();
+      await NotificationService.cancelProfileReminderNotifications(activeProviderId);
     } catch (_) {}
     activeRingingBookingIdRef.current = null;
     hasShownWelcomeToastRef.current = false;
@@ -6982,6 +7029,7 @@ function ProviderAppContent() {
                       setBookingFilter('all');
                       setActiveSection('bookings');
                     }}
+                    onNavigateToProfile={navigateToProfileSection}
                     onOpenRingtoneSettings={() => setRingtoneSettingsModalVisible(true)}
                     onNavigateBack={() => setActiveSection('dashboard')}
                   />
