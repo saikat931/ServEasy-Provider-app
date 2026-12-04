@@ -1239,6 +1239,25 @@ function ProviderAppContent() {
       idProofStatus === 'approved' ||
       idProofStatus === 'verified');
 
+  // Ensure ID verification approval is recorded in the Alerts page list even if approved while app was closed
+  useEffect(() => {
+    if (!activeProviderId || !profileData) return;
+    const key = `@serveasy_id_approved_alert_v1_${activeProviderId}`;
+    (async () => {
+      try {
+        if (!isProviderIdVerified) {
+          await AsyncStorage.removeItem(key);
+          return;
+        }
+        const already = await AsyncStorage.getItem(key);
+        if (already !== '1') {
+          await AsyncStorage.setItem(key, '1');
+          await NotificationService.recordApprovalInAlerts(activeProviderId, { type: 'verification_approved' });
+        }
+      } catch (_) {}
+    })();
+  }, [activeProviderId, profileData, isProviderIdVerified]);
+
   const WELCOME_TOAST_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
   useEffect(() => {
@@ -1451,16 +1470,6 @@ function ProviderAppContent() {
           NotificationService.recordApprovalInAlerts(activeProviderIdRef.current, data);
           loadLiveDataRef.current(false);
         }
-        const isService = data?.type === 'service_approved';
-        setLiveToast({
-          id: Date.now(),
-          title: isService ? '🎉 Service Approved!' : '✅ ID Verification Approved!',
-          message: isService
-            ? 'Your service has been approved and is now live for customers.'
-            : 'Your Provider ID Verification is approved! You can now add services and go online.',
-          type: 'success',
-          actionTab: 'services',
-        });
       }
     );
 

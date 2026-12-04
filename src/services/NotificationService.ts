@@ -508,8 +508,8 @@ class NotificationServiceManager {
       const list: Array<Record<string, any>> = raw ? JSON.parse(raw) : [];
       const isService = data?.type === 'service_approved';
       const alertId = isService
-        ? `service_approved_${String(data?.service_id || Date.now())}`
-        : `verification_approved_${Date.now()}`;
+        ? `service_approved_${String(data?.service_id || 'item')}`
+        : 'verification_approved';
       const nextItem = {
         id: alertId,
         title: isService ? '🎉 Service Approved!' : '✅ ID Verification Approved!',
