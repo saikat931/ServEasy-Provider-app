@@ -163,6 +163,14 @@ export interface ProfileProgress {
   };
   missing: string[];
   id_status: string;
+  ver_record?: {
+    id_type?: string;
+    id_number?: string;
+    id_front_image?: string;
+    id_back_image?: string;
+    selfie_image?: string;
+    verification_status?: string;
+  } | null;
 }
 
 export interface ProviderBankAccount {
@@ -1232,6 +1240,118 @@ export async function submitProviderLiveSelfieApi(
     console.log('[Provider API] Error submitting Live Selfie:', e);
   }
   return { success: false, message: 'Network error submitting Live Selfie' };
+}
+
+/**
+ * Submit Complete 5-Step Provider ID Verification in ONE Single Server Request (multipart/form-data)
+ */
+export async function submitFullProviderVerificationApi(
+  providerId: number,
+  data: {
+    phone: string;
+    alt_phone_number?: string;
+    email: string;
+    location_address: string;
+    other_address?: string;
+    landmark?: string;
+    pincode?: string;
+    latitude?: number;
+    longitude?: number;
+    id_type: string;
+    id_number: string;
+    id_front_uri: string;
+    id_back_uri?: string | null;
+    selfie_uri: string;
+  }
+): Promise<{
+  success: boolean;
+  message: string;
+  verified_status?: string;
+  selfie_url?: string;
+  progress?: ProfileProgress;
+}> {
+  if (!providerId) {
+    return { success: false, message: 'Provider ID is required' };
+  }
+
+  try {
+    const formData = new FormData();
+    formData.append('action', 'submit_full_verification');
+    formData.append('provider_id', String(providerId));
+    formData.append('phone', data.phone.trim());
+    if (data.alt_phone_number?.trim()) {
+      formData.append('alt_phone_number', data.alt_phone_number.trim());
+    }
+    formData.append('email', data.email.trim());
+    formData.append('location_address', data.location_address.trim());
+    if (data.other_address?.trim()) {
+      formData.append('other_address', data.other_address.trim());
+    }
+    if (data.landmark?.trim()) {
+      formData.append('landmark', data.landmark.trim());
+    }
+    if (data.pincode?.trim()) {
+      formData.append('pincode', data.pincode.trim());
+    }
+    if (typeof data.latitude === 'number' && Number.isFinite(data.latitude)) {
+      formData.append('latitude', String(data.latitude));
+    }
+    if (typeof data.longitude === 'number' && Number.isFinite(data.longitude)) {
+      formData.append('longitude', String(data.longitude));
+    }
+    formData.append('id_type', data.id_type);
+    formData.append('id_number', data.id_number.trim());
+
+    const appendMediaField = (fieldName: string, urlFieldName: string, uri: string | null | undefined, fallbackName: string) => {
+      const clean = (uri || '').trim();
+      if (!clean) return;
+      if (/^https?:\/\//i.test(clean)) {
+        formData.append(urlFieldName, clean);
+      } else {
+        const rawExt = clean.split('.').pop()?.split('?')[0]?.toLowerCase() || 'jpg';
+        const mimeType = rawExt === 'png' ? 'image/png' : rawExt === 'webp' ? 'image/webp' : 'image/jpeg';
+        const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+        formData.append(fieldName, {
+          uri: clean,
+          name: `${fallbackName}.${ext}`,
+          type: mimeType,
+        } as any);
+      }
+    };
+
+    appendMediaField('id_front_image', 'id_front_image_url', data.id_front_uri, 'id_front');
+    if (data.id_back_uri) {
+      appendMediaField('id_back_image', 'id_back_image_url', data.id_back_uri, 'id_back');
+    }
+    appendMediaField('selfie_image', 'selfie_image_url', data.selfie_uri, 'live_selfie');
+
+    const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'X-Provider-Id': String(providerId),
+      },
+      body: formData,
+    });
+
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.status === 'success') {
+      return {
+        success: true,
+        message: json.message || 'Verification submitted successfully!',
+        verified_status: json.verified_status,
+        selfie_url: json.selfie_url,
+        progress: json.progress,
+      };
+    }
+    return {
+      success: false,
+      message: json?.message || `Submission failed (HTTP ${res.status})`,
+    };
+  } catch (e) {
+    console.log('[Provider API] Error submitting full verification:', e);
+    return { success: false, message: 'Network error while submitting full verification.' };
+  }
 }
 
 /**

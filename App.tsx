@@ -82,6 +82,7 @@ import {
   updateProviderAvatarApi,
   submitProviderKycApi,
   submitProviderLiveSelfieApi,
+  submitFullProviderVerificationApi,
   toggleProviderDutyApi,
 } from './src/services/api';
 import {
@@ -515,6 +516,27 @@ function ProviderAppContent() {
   const [isCapturingSelfie, setIsCapturingSelfie] = useState(false);
   const [selfieModalVisible, setSelfieModalVisible] = useState(false);
 
+  // Unified 5-Step ID Verification Wizard States (Single Atomic Server Submit)
+  const [wizStep, setWizStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [wizForceEdit, setWizForceEdit] = useState(false);
+  const [wizInitializedForId, setWizInitializedForId] = useState<number | null>(null);
+  const [wizPhone, setWizPhone] = useState('');
+  const [wizAltPhone, setWizAltPhone] = useState('');
+  const [wizEmail, setWizEmail] = useState('');
+  const [wizAddress, setWizAddress] = useState('');
+  const [wizOtherAddress, setWizOtherAddress] = useState('');
+  const [wizLandmark, setWizLandmark] = useState('');
+  const [wizPincode, setWizPincode] = useState('');
+  const [wizLat, setWizLat] = useState<number | undefined>(undefined);
+  const [wizLng, setWizLng] = useState<number | undefined>(undefined);
+  const [wizIdType, setWizIdType] = useState<'aadhaar' | 'pan' | 'voter_id' | 'driving_license' | 'passport'>('aadhaar');
+  const [wizIdNumber, setWizIdNumber] = useState('');
+  const [wizFrontImageUri, setWizFrontImageUri] = useState<string | null>(null);
+  const [wizBackImageUri, setWizBackImageUri] = useState<string | null>(null);
+  const [wizSelfieImageUri, setWizSelfieImageUri] = useState<string | null>(null);
+  const [isDetectingWizLoc, setIsDetectingWizLoc] = useState(false);
+  const [isSubmittingFullVerification, setIsSubmittingFullVerification] = useState(false);
+
   // Map Pinning & Location States (Toggleable inline map)
   const [showProfileMap, setShowProfileMap] = useState(false);
   const [mapLatitude, setMapLatitude] = useState(22.6231);
@@ -596,6 +618,32 @@ function ProviderAppContent() {
 
   // Active Provider ID in use (null if not logged in)
   const activeProviderId = (providerUser?.id ? Number(providerUser.id) : null) || (profileData?.id ? Number(profileData.id) : null) || null;
+
+  // Sync 5-step ID verification wizard draft once per loaded provider profile
+  useEffect(() => {
+    if (!profileData || !activeProviderId) return;
+    if (wizInitializedForId === activeProviderId) return;
+    setWizInitializedForId(activeProviderId);
+    setWizPhone(profileData.phone || providerUser?.phone || '');
+    setWizAltPhone(profileData.alt_phone_number || '');
+    setWizEmail(profileData.email || providerUser?.email || '');
+    setWizAddress(profileData.location_address || '');
+    setWizOtherAddress(profileData.other_address || '');
+    setWizLandmark(profileData.landmark || '');
+    setWizPincode(profileData.pincode || '');
+    const parsedLat = profileData.latitude ? parseFloat(String(profileData.latitude)) : NaN;
+    const parsedLng = profileData.longitude ? parseFloat(String(profileData.longitude)) : NaN;
+    setWizLat(Number.isFinite(parsedLat) ? parsedLat : undefined);
+    setWizLng(Number.isFinite(parsedLng) ? parsedLng : undefined);
+    const verRec = profileData.progress?.ver_record;
+    if (verRec?.id_type && ['aadhaar', 'pan', 'voter_id', 'driving_license', 'passport'].includes(verRec.id_type)) {
+      setWizIdType(verRec.id_type as any);
+    }
+    setWizIdNumber(verRec?.id_number && verRec.id_number !== 'VERIFY' ? verRec.id_number : '');
+    setWizFrontImageUri(verRec?.id_front_image || null);
+    setWizBackImageUri(verRec?.id_back_image || null);
+    setWizSelfieImageUri(verRec?.selfie_image || profileData.progress?.pillars?.selfie?.url || profileData.avatar_url || null);
+  }, [profileData, activeProviderId, providerUser, wizInitializedForId]);
 
   // ─── Provider KYC Verification Status Helper ─────────────────────────────────
   const isProviderIdApproved = (): boolean => {
@@ -1610,6 +1658,13 @@ function ProviderAppContent() {
     activeRingingBookingIdRef.current = null;
     hasShownWelcomeToastRef.current = false;
     profileCompletionSyncRef.current = null;
+    setWizInitializedForId(null);
+    setWizForceEdit(false);
+    setWizStep(1);
+    setWizIdNumber('');
+    setWizFrontImageUri(null);
+    setWizBackImageUri(null);
+    setWizSelfieImageUri(null);
     setLogoutModalVisible(false);
     await clearStoredProviderUser();
     setProviderUser(null);
@@ -2578,6 +2633,236 @@ function ProviderAppContent() {
       Alert.alert('Submission Error', err?.message || 'Network error submitting KYC document.');
     } finally {
       setIsSubmittingKyc(false);
+    }
+  };
+
+  // ─── Unified 5-Step ID Verification Wizard Handlers (Local until Step 5 Submit) ───
+  const handleDetectWizardLocation = async () => {
+    setIsDetectingWizLoc(true);
+    try {
+      const res = await acquireDeviceLocation();
+      setWizLat(res.latitude);
+      setWizLng(res.longitude);
+      if (res.address) setWizAddress(res.address);
+      if (res.landmark) setWizLandmark(res.landmark);
+      if (res.pincode) setWizPincode(res.pincode);
+      setLiveToast({
+        id: Date.now(),
+        title: 'Location Detected',
+        message: 'Address auto-filled locally. Tap Next to continue.',
+        type: 'success',
+      });
+    } catch (_) {
+      Alert.alert('Location Error', 'Could not detect current GPS location. Please enter your address manually.');
+    } finally {
+      setIsDetectingWizLoc(false);
+    }
+  };
+
+  const handlePickWizardDocImage = async (side: 'front' | 'back', source: 'camera' | 'gallery') => {
+    let ImagePicker: any = null;
+    try {
+      ImagePicker = require('expo-image-picker');
+    } catch (_) {
+      ImagePicker = null;
+    }
+    if (!ImagePicker) {
+      Alert.alert('Unavailable', 'Image picker is not available on this device.');
+      return;
+    }
+    try {
+      let result: any;
+      if (source === 'camera') {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Denied', 'Camera permission is required to photograph your ID document.');
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 0.85 });
+      } else {
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ['images'],
+          allowsEditing: false,
+          quality: 0.85,
+        });
+      }
+      if (result?.canceled || !result?.assets?.[0]?.uri) return;
+      const localUri = result.assets[0].uri;
+      if (side === 'front') {
+        setWizFrontImageUri(localUri);
+      } else {
+        setWizBackImageUri(localUri);
+      }
+    } catch (err: any) {
+      Alert.alert('Selection Error', err?.message || 'Could not select document image.');
+    }
+  };
+
+  const handleCaptureWizardSelfie = async () => {
+    let ImagePicker: any = null;
+    try {
+      ImagePicker = require('expo-image-picker');
+    } catch (_) {
+      ImagePicker = null;
+    }
+    if (!ImagePicker || !ImagePicker.launchCameraAsync) {
+      Alert.alert('Camera Required', 'Live verification selfie requires camera access on your device.');
+      return;
+    }
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Camera permission is required to capture your live selfie.');
+        return;
+      }
+      const cameraTypeVal = ImagePicker.CameraType?.front ?? 'front';
+      const result = await ImagePicker.launchCameraAsync({
+        cameraType: cameraTypeVal,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+      });
+      if (result?.canceled || !result?.assets?.[0]?.uri) return;
+      setWizSelfieImageUri(result.assets[0].uri);
+    } catch (err: any) {
+      Alert.alert('Camera Error', err?.message || 'Could not capture live selfie.');
+    }
+  };
+
+  const validateWizardStep = (step: 1 | 2 | 3 | 4 | 5): boolean => {
+    if (step === 1) {
+      const digits = wizPhone.replace(/[^0-9]/g, '');
+      if (digits.length < 10) {
+        Alert.alert('Invalid Phone', 'Please enter a valid 10-digit primary phone number.');
+        return false;
+      }
+      return true;
+    }
+    if (step === 2) {
+      const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wizEmail.trim());
+      if (!emailOk) {
+        Alert.alert('Invalid Email', 'Please enter a valid email address.');
+        return false;
+      }
+      return true;
+    }
+    if (step === 3) {
+      if (wizAddress.trim().length < 5) {
+        Alert.alert('Address Required', 'Please enter your complete workshop or residential address.');
+        return false;
+      }
+      return true;
+    }
+    if (step === 4) {
+      if (wizIdNumber.trim().length < 4) {
+        Alert.alert('ID Number Required', 'Please enter a valid Government ID / Document number.');
+        return false;
+      }
+      if (!wizFrontImageUri) {
+        Alert.alert('Front Photo Required', 'Please capture or upload the front photo of your Government ID.');
+        return false;
+      }
+      return true;
+    }
+    if (!wizSelfieImageUri) {
+      Alert.alert('Live Selfie Required', 'Please capture a live front-camera selfie before submitting.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleWizardNext = () => {
+    if (!validateWizardStep(wizStep)) return;
+    if (wizStep < 5) {
+      setWizStep((prev) => (prev < 5 ? ((prev + 1) as 1 | 2 | 3 | 4 | 5) : 5));
+    }
+  };
+
+  const handleSubmitFullVerification = async () => {
+    if (!activeProviderId) {
+      Alert.alert('Sign In Required', 'Please sign in to submit verification.');
+      return;
+    }
+    for (const s of [1, 2, 3, 4, 5] as const) {
+      if (!validateWizardStep(s)) {
+        setWizStep(s);
+        return;
+      }
+    }
+    if (isSubmittingFullVerification) return;
+
+    setIsSubmittingFullVerification(true);
+    try {
+      const res = await submitFullProviderVerificationApi(activeProviderId, {
+        phone: wizPhone.trim(),
+        alt_phone_number: wizAltPhone.trim() || undefined,
+        email: wizEmail.trim(),
+        location_address: wizAddress.trim(),
+        other_address: wizOtherAddress.trim() || undefined,
+        landmark: wizLandmark.trim() || undefined,
+        pincode: wizPincode.trim() || undefined,
+        latitude: wizLat,
+        longitude: wizLng,
+        id_type: wizIdType,
+        id_number: wizIdNumber.trim(),
+        id_front_uri: wizFrontImageUri!,
+        id_back_uri: wizBackImageUri || undefined,
+        selfie_uri: wizSelfieImageUri!,
+      });
+
+      if (res.success) {
+        setFormPhone(wizPhone.trim());
+        setFormAltPhone(wizAltPhone.trim());
+        setFormEmail(wizEmail.trim());
+        setFormAddress(wizAddress.trim());
+        setFormOtherAddress(wizOtherAddress.trim());
+        setFormLandmark(wizLandmark.trim());
+        setFormPincode(wizPincode.trim());
+        if (typeof wizLat === 'number') setMapLatitude(wizLat);
+        if (typeof wizLng === 'number') setMapLongitude(wizLng);
+
+        if (res.selfie_url) {
+          setLocalAvatarUrl(res.selfie_url);
+          setProviderUser((prev) => (prev ? { ...prev, avatar_url: res.selfie_url } : prev));
+          const cached = await getStoredProviderUser();
+          if (cached) {
+            cached.avatar_url = res.selfie_url;
+            await storeProviderUser(cached);
+          }
+          await AsyncStorage.setItem(`@serveasy_avatar_${activeProviderId}`, res.selfie_url);
+        }
+
+        setProfileData((prev) =>
+          prev
+            ? {
+                ...prev,
+                phone: wizPhone.trim(),
+                alt_phone_number: wizAltPhone.trim(),
+                email: wizEmail.trim(),
+                location_address: wizAddress.trim(),
+                other_address: wizOtherAddress.trim(),
+                landmark: wizLandmark.trim(),
+                pincode: wizPincode.trim(),
+                verified_status: res.verified_status || 'under_review',
+                avatar_url: res.selfie_url || prev.avatar_url,
+                progress: res.progress || prev.progress,
+              }
+            : prev
+        );
+        setWizForceEdit(false);
+        setWizInitializedForId(null);
+        loadLiveData(false);
+        Alert.alert(
+          'Verification Submitted! ✅',
+          'All 5 verification steps were saved together in one request and sent for Admin approval.'
+        );
+      } else {
+        Alert.alert('Submission Failed', res.message || 'Could not submit verification details.');
+      }
+    } catch (err: any) {
+      Alert.alert('Network Error', err?.message || 'Error while submitting verification.');
+    } finally {
+      setIsSubmittingFullVerification(false);
     }
   };
 
@@ -6346,182 +6631,669 @@ function ProviderAppContent() {
     );
   };
 
-  // ─── Render ID Verification & 4 Pillars Section ─────────────────────────────
+  // ─── Render ID Verification & 5-Step Guided Wizard ────────────────────────
   const renderVerificationSection = () => {
     const progress = profileData?.progress;
     const is100 = (progress?.is_100 ?? (completionPercent >= 100)) || completionPercent >= 100;
-    const verStatus = (profileData?.verified_status || 'approved').toLowerCase();
+    const verStatus = (progress?.id_status || profileData?.verified_status || 'not_submitted').toLowerCase();
+    const hasSubmittedDocs = Boolean(progress?.ver_record?.id_front_image);
+    const showStatusOverview =
+      !wizForceEdit &&
+      (verStatus === 'approved' ||
+        verStatus === 'verified' ||
+        (verStatus === 'under_review' && hasSubmittedDocs) ||
+        (verStatus === 'pending' && hasSubmittedDocs));
+
+    const wizardSteps: Array<{ num: 1 | 2 | 3 | 4 | 5; label: string; icon: string }> = [
+      { num: 1, label: 'Phone', icon: 'phone' },
+      { num: 2, label: 'Email', icon: 'email' },
+      { num: 3, label: 'Address', icon: 'map-marker' },
+      { num: 4, label: 'ID Proof', icon: 'card-account-details' },
+      { num: 5, label: 'Selfie & Submit', icon: 'camera-account' },
+    ];
+
+    const idTypeLabelMap: Record<string, string> = {
+      aadhaar: 'Aadhaar Card',
+      pan: 'PAN Card',
+      voter_id: 'Voter ID',
+      driving_license: 'Driving License',
+      passport: 'Passport',
+    };
+
+    const statusBadgeColor =
+      verStatus === 'approved' || verStatus === 'verified'
+        ? '#30D158'
+        : verStatus === 'rejected'
+          ? '#FF453A'
+          : '#FF9500';
 
     return (
       <View style={styles.fullWidthSection}>
-        <Text style={[styles.sectionSubtitle, isMobile && styles.sectionSubtitleMobile, { color: activeTheme.textSecondary, marginBottom: 16 }]}>
-          Complete all 4 verification pillars to unlock full platform features, live booking acceptance, and payout settlements.
+        <Text style={[styles.sectionSubtitle, isMobile && styles.sectionSubtitleMobile, { color: activeTheme.textSecondary, marginBottom: 14 }]}>
+          Complete all 5 verification steps below and submit everything in a single request for Admin approval.
         </Text>
 
-        {/* Verification Status Card */}
+        {/* Top Verification Status Card */}
         <GlassCard
           theme={theme}
-          style={[styles.webProfileCard, { borderColor: is100 ? '#30D158' : '#FF9500', marginBottom: 16 }]}
+          style={[styles.webProfileCard, { borderColor: is100 ? '#30D158' : statusBadgeColor, marginBottom: 16 }]}
           intensity={activeTheme.glassIntensity}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <MaterialCommunityIcons name={is100 ? 'shield-check' : 'shield-alert'} size={28} color={is100 ? '#30D158' : '#FF9500'} />
+              <MaterialCommunityIcons
+                name={verStatus === 'approved' || verStatus === 'verified' ? 'shield-check' : 'shield-alert'}
+                size={28}
+                color={statusBadgeColor}
+              />
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '700', color: activeTheme.textPrimary }}>
-                  {is100 ? 'Profile 100% Verified!' : `Profile ${completionPercent}% Complete`}
+                  {verStatus === 'approved' || verStatus === 'verified'
+                    ? 'ID Verified & Approved!'
+                    : verStatus === 'under_review' || (verStatus === 'pending' && hasSubmittedDocs)
+                      ? 'Verification Under Admin Review'
+                      : verStatus === 'rejected'
+                        ? 'Verification Rejected — Please Resubmit'
+                        : `Verification ${completionPercent}% Complete`}
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>
-                  Status: <Text style={{ fontWeight: '700', color: is100 ? '#30D158' : '#FF9500', textTransform: 'uppercase' }}>{verStatus}</Text>
+                  Status:{' '}
+                  <Text style={{ fontWeight: '700', color: statusBadgeColor, textTransform: 'uppercase' }}>
+                    {verStatus.replace(/_/g, ' ')}
+                  </Text>
                 </Text>
               </View>
             </View>
+            {showStatusOverview && verStatus !== 'approved' && verStatus !== 'verified' && (
+              <TouchableOpacity
+                onPress={() => {
+                  setWizStep(1);
+                  setWizForceEdit(true);
+                }}
+                style={{
+                  backgroundColor: 'rgba(0, 132, 255, 0.14)',
+                  borderColor: '#0084FF',
+                  borderWidth: 1,
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <MaterialCommunityIcons name="pencil-outline" size={14} color="#0084FF" />
+                <Text style={{ color: '#0084FF', fontSize: 12, fontWeight: '700' }}>Edit & Resubmit</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Progress Bar Track */}
-          <View style={[styles.progressBarTrack, { backgroundColor: activeTheme.tableHeaderBg, marginVertical: 8 }]}>
+          <View style={[styles.progressBarTrack, { backgroundColor: activeTheme.tableHeaderBg, marginTop: 6 }]}>
             <View style={[styles.progressBarFill, { width: `${completionPercent}%`, backgroundColor: is100 ? '#30D158' : '#0084FF' }]} />
           </View>
         </GlassCard>
 
-        {/* 5 Pillars Grid (Phone, Email, Address, Government ID Proof, Live Camera Selfie) */}
-        <View style={styles.pillarsGrid}>
-          {/* Pillar 1: Phone (20%) */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setPhoneModalVisible(true)}
-            style={[styles.pillarBox, { backgroundColor: activeTheme.tableHeaderBg, borderColor: activeTheme.cardBorder }]}
-          >
-            <View style={styles.pillarHeaderRow}>
-              <MaterialCommunityIcons name="phone" size={16} color={progress?.pillars?.phone?.done ? '#30D158' : '#FF453A'} />
-              <Text style={[styles.pillarName, { color: activeTheme.textPrimary }]}>Phone (20%)</Text>
-            </View>
-            <View style={[styles.pillarBadge, { backgroundColor: progress?.pillars?.phone?.done ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)' }]}>
-              <Text style={[styles.pillarBadgeText, { color: progress?.pillars?.phone?.done ? '#30D158' : '#FF453A' }]}>
-                {progress?.pillars?.phone?.done ? 'Verified' : 'Missing'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Pillar 2: Email (20%) */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setEmailModalVisible(true)}
-            style={[styles.pillarBox, { backgroundColor: activeTheme.tableHeaderBg, borderColor: activeTheme.cardBorder }]}
-          >
-            <View style={styles.pillarHeaderRow}>
-              <MaterialCommunityIcons name="email" size={16} color={progress?.pillars?.email?.done ? '#30D158' : '#FF453A'} />
-              <Text style={[styles.pillarName, { color: activeTheme.textPrimary }]}>Email (20%)</Text>
-            </View>
-            <View style={[styles.pillarBadge, { backgroundColor: progress?.pillars?.email?.done ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)' }]}>
-              <Text style={[styles.pillarBadgeText, { color: progress?.pillars?.email?.done ? '#30D158' : '#FF453A' }]}>
-                {progress?.pillars?.email?.done ? 'Verified' : 'Missing'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Pillar 3: Address (20%) */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setAddressModalVisible(true)}
-            style={[styles.pillarBox, { backgroundColor: activeTheme.tableHeaderBg, borderColor: activeTheme.cardBorder }]}
-          >
-            <View style={styles.pillarHeaderRow}>
-              <MaterialCommunityIcons name="map-marker" size={16} color={progress?.pillars?.address?.done ? '#30D158' : '#FF453A'} />
-              <Text style={[styles.pillarName, { color: activeTheme.textPrimary }]}>Address (20%)</Text>
-            </View>
-            <View style={[styles.pillarBadge, { backgroundColor: progress?.pillars?.address?.done ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)' }]}>
-              <Text style={[styles.pillarBadgeText, { color: progress?.pillars?.address?.done ? '#30D158' : '#FF453A' }]}>
-                {progress?.pillars?.address?.done ? 'Verified' : 'Missing'}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Pillar 4: ID Proof (20%) */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setKycModalVisible(true)}
-            style={[styles.pillarBox, { backgroundColor: activeTheme.tableHeaderBg, borderColor: activeTheme.cardBorder }]}
-          >
-            <View style={styles.pillarHeaderRow}>
-              <MaterialCommunityIcons name="card-account-details" size={16} color={progress?.pillars?.id_proof?.done ? '#30D158' : '#FF453A'} />
-              <Text style={[styles.pillarName, { color: activeTheme.textPrimary }]}>ID Proof (20%)</Text>
-            </View>
-            <View style={[styles.pillarBadge, { backgroundColor: progress?.pillars?.id_proof?.done ? 'rgba(48,209,88,0.15)' : 'rgba(255,69,58,0.15)' }]}>
-              <Text style={[styles.pillarBadgeText, { color: progress?.pillars?.id_proof?.done ? '#30D158' : '#FF453A' }]}>
-                {progress?.pillars?.id_proof?.badge || (progress?.pillars?.id_proof?.done ? 'Approved' : 'Pending')}
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* Pillar 5: Real Camera Selfie (20%) */}
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => {
-              if (progress?.pillars?.selfie?.done) {
-                setSelfieModalVisible(true);
-              } else {
-                handleCaptureLiveSelfie();
-              }
-            }}
-            style={[
-              styles.pillarBox,
-              {
-                backgroundColor: activeTheme.tableHeaderBg,
-                borderColor: progress?.pillars?.selfie?.done ? 'rgba(48,209,88,0.4)' : '#00E5FF',
-                minWidth: '100%',
-                marginTop: 4,
-              },
-            ]}
-          >
-            <View style={[styles.pillarHeaderRow, { justifyContent: 'space-between' }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <MaterialCommunityIcons name="camera-account" size={16} color={progress?.pillars?.selfie?.done ? '#30D158' : '#00E5FF'} />
-                <Text style={[styles.pillarName, { color: activeTheme.textPrimary, fontWeight: '700' }]}>Real Camera Selfie (20%)</Text>
-              </View>
+        {showStatusOverview ? (
+          /* Read-Only Status View After Submission / Approval */
+          <View style={styles.pillarsGrid}>
+            {[
+              { key: 'phone', label: '1. Phone (20%)', icon: 'phone', done: progress?.pillars?.phone?.done, badge: progress?.pillars?.phone?.done ? 'Verified' : 'Pending' },
+              { key: 'email', label: '2. Email (20%)', icon: 'email', done: progress?.pillars?.email?.done, badge: progress?.pillars?.email?.done ? 'Verified' : 'Pending' },
+              { key: 'address', label: '3. Address (20%)', icon: 'map-marker', done: progress?.pillars?.address?.done, badge: progress?.pillars?.address?.done ? 'Verified' : 'Pending' },
+              { key: 'id_proof', label: '4. ID Proof (20%)', icon: 'card-account-details', done: progress?.pillars?.id_proof?.done, badge: progress?.pillars?.id_proof?.badge || 'Under Review' },
+              { key: 'selfie', label: '5. Live Selfie (20%)', icon: 'camera-account', done: progress?.pillars?.selfie?.done, badge: progress?.pillars?.selfie?.badge || 'Captured' },
+            ].map((item) => (
               <View
+                key={item.key}
                 style={[
-                  styles.pillarBadge,
+                  styles.pillarBox,
                   {
-                    backgroundColor: progress?.pillars?.selfie?.done ? 'rgba(48,209,88,0.15)' : 'rgba(0,229,255,0.15)',
-                    marginVertical: 0,
+                    backgroundColor: activeTheme.tableHeaderBg,
+                    borderColor: item.done ? 'rgba(48,209,88,0.35)' : activeTheme.cardBorder,
+                    minWidth: item.key === 'selfie' ? '100%' : undefined,
                   },
                 ]}
               >
-                <Text
+                <View style={styles.pillarHeaderRow}>
+                  <MaterialCommunityIcons
+                    name={item.icon as any}
+                    size={16}
+                    color={item.done ? '#30D158' : '#FF9500'}
+                  />
+                  <Text style={[styles.pillarName, { color: activeTheme.textPrimary }]}>{item.label}</Text>
+                </View>
+                <View
                   style={[
-                    styles.pillarBadgeText,
-                    { color: progress?.pillars?.selfie?.done ? '#30D158' : '#00E5FF', fontWeight: '800' },
+                    styles.pillarBadge,
+                    { backgroundColor: item.done ? 'rgba(48,209,88,0.15)' : 'rgba(255,149,0,0.15)' },
                   ]}
                 >
-                  {progress?.pillars?.selfie?.done ? 'Verified Face ✅' : 'Tap to Snap 📸'}
-                </Text>
+                  <Text style={[styles.pillarBadgeText, { color: item.done ? '#30D158' : '#FF9500' }]}>
+                    {item.badge}
+                  </Text>
+                </View>
               </View>
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Action card to edit/manage profile & ID proof */}
-        <GlassCard theme={theme} style={[styles.webProfileCard, { borderColor: activeTheme.cardBorder, marginTop: 16 }]} intensity={activeTheme.glassIntensity}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 200 }}>
-              <Text style={[styles.webCardHeaderTitle, { color: activeTheme.textPrimary, marginBottom: 4 }]}>Official ID Proof Document</Text>
-              <Text style={{ fontSize: 12, color: activeTheme.textSecondary }}>
-                Accepted proofs: Aadhaar Card, Trade License, PAN Card, or Voter ID.
-              </Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => {
-                setActiveSection('profile');
-                setLiveToast({ id: Date.now(), title: 'ID Proof Document', message: 'You can manage and upload your ID proof document under your profile details.', type: 'info' });
-              }}
-              style={{ backgroundColor: activeTheme.activeNavBg, borderColor: activeTheme.cardBorder, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}
-            >
-              <MaterialCommunityIcons name="file-upload-outline" size={16} color={activeTheme.activeNavText} />
-              <Text style={{ color: activeTheme.activeNavText, fontSize: 12, fontWeight: '700' }}>Manage in Profile</Text>
-            </TouchableOpacity>
+            ))}
           </View>
-        </GlassCard>
+        ) : (
+          /* Unified 5-Step Verification Wizard (1 Single Submit to Server) */
+          <GlassCard
+            theme={theme}
+            style={[styles.webProfileCard, { borderColor: activeTheme.cardBorder }]}
+            intensity={activeTheme.glassIntensity}
+          >
+            {/* Horizontal Step Indicator */}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: activeTheme.cardBorder, marginBottom: 16 }}
+            >
+              {wizardSteps.map((s) => {
+                const isActive = wizStep === s.num;
+                const isCompleted = wizStep > s.num;
+                return (
+                  <TouchableOpacity
+                    key={s.num}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (s.num <= wizStep) setWizStep(s.num);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 11,
+                      paddingVertical: 7,
+                      borderRadius: 20,
+                      backgroundColor: isActive
+                        ? '#0084FF'
+                        : isCompleted
+                          ? 'rgba(48, 209, 88, 0.16)'
+                          : activeTheme.tableHeaderBg,
+                      borderWidth: 1,
+                      borderColor: isActive
+                        ? '#0084FF'
+                        : isCompleted
+                          ? 'rgba(48, 209, 88, 0.45)'
+                          : activeTheme.cardBorder,
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name={(isCompleted ? 'check-circle' : s.icon) as any}
+                      size={15}
+                      color={isActive ? '#FFFFFF' : isCompleted ? '#30D158' : activeTheme.textSecondary}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isActive || isCompleted ? '700' : '600',
+                        color: isActive ? '#FFFFFF' : isCompleted ? '#30D158' : activeTheme.textSecondary,
+                      }}
+                    >
+                      {s.num}. {s.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {/* STEP 1: PHONE */}
+            {wizStep === 1 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 1 of 5 · Phone Number
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Confirm your primary mobile number and optional alternate contact. Saved locally until Step 5 submit.
+                </Text>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Primary Phone Number *
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 12 }]}
+                  value={wizPhone}
+                  onChangeText={setWizPhone}
+                  placeholder="Enter 10-digit mobile number"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  keyboardType="phone-pad"
+                />
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Alternative Phone Number (Optional)
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
+                  value={wizAltPhone}
+                  onChangeText={setWizAltPhone}
+                  placeholder="Enter backup contact number"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  keyboardType="phone-pad"
+                />
+              </View>
+            )}
+
+            {/* STEP 2: EMAIL */}
+            {wizStep === 2 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 2 of 5 · Email Address
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Your verified email for booking statements, payout invoices, and admin updates.
+                </Text>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Email Address *
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
+                  value={wizEmail}
+                  onChangeText={setWizEmail}
+                  placeholder="you@example.com"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              </View>
+            )}
+
+            {/* STEP 3: ADDRESS */}
+            {wizStep === 3 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 3 of 5 · Address & Location
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Enter your workshop or base address, or tap GPS Auto-Detect (held locally until Step 5 submit).
+                </Text>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Default / Workshop Address *
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, minHeight: 56, marginBottom: 10 }]}
+                  value={wizAddress}
+                  onChangeText={setWizAddress}
+                  placeholder="House/Shop No, Street, Area, City"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  multiline
+                />
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Other / Secondary Address (Optional)
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 10 }]}
+                  value={wizOtherAddress}
+                  onChangeText={setWizOtherAddress}
+                  placeholder="Optional branch or residential address"
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 4 }}>Landmark</Text>
+                    <TextInput
+                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                      value={wizLandmark}
+                      onChangeText={setWizLandmark}
+                      placeholder="Nearby landmark"
+                      placeholderTextColor={activeTheme.textSecondary}
+                    />
+                  </View>
+                  <View style={{ width: 110 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 4 }}>Pincode</Text>
+                    <TextInput
+                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                      value={wizPincode}
+                      onChangeText={setWizPincode}
+                      placeholder="700052"
+                      placeholderTextColor={activeTheme.textSecondary}
+                      keyboardType="number-pad"
+                    />
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: activeTheme.tableHeaderBg,
+                    borderWidth: 1,
+                    borderColor: '#0084FF',
+                    marginBottom: 8,
+                  }}
+                  onPress={handleDetectWizardLocation}
+                  disabled={isDetectingWizLoc}
+                >
+                  {isDetectingWizLoc ? (
+                    <ActivityIndicator size="small" color="#0084FF" />
+                  ) : (
+                    <>
+                      <MaterialCommunityIcons name="crosshairs-gps" size={18} color="#0084FF" />
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#0084FF' }}>Auto-Detect Current GPS Location</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* STEP 4: GOVERNMENT ID PROOF */}
+            {wizStep === 4 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 4 of 5 · Government ID Proof
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Select ID type, enter number, and attach photos. Photos upload together with all data on Step 5.
+                </Text>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 8 }}>
+                  Select Document Type:
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                  {(
+                    [
+                      { id: 'aadhaar', label: 'Aadhaar Card' },
+                      { id: 'pan', label: 'PAN Card' },
+                      { id: 'voter_id', label: 'Voter ID' },
+                      { id: 'driving_license', label: 'Driving License' },
+                      { id: 'passport', label: 'Passport' },
+                    ] as const
+                  ).map((t) => {
+                    const selected = wizIdType === t.id;
+                    return (
+                      <TouchableOpacity
+                        key={t.id}
+                        activeOpacity={0.75}
+                        onPress={() => setWizIdType(t.id)}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 20,
+                          backgroundColor: selected ? '#05c279' : activeTheme.tableHeaderBg,
+                          borderWidth: 1,
+                          borderColor: selected ? '#05c279' : activeTheme.cardBorder,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: selected ? '700' : '500', color: selected ? '#FFFFFF' : activeTheme.textPrimary }}>
+                          {t.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Document / Card Number *
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 12 }]}
+                  value={wizIdNumber}
+                  onChangeText={setWizIdNumber}
+                  placeholder="Enter ID card number"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  autoCapitalize="characters"
+                />
+
+                {/* Front Photo */}
+                <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: activeTheme.tableHeaderBg, borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary }}>Document Front Photo *</Text>
+                    {wizFrontImageUri && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <MaterialCommunityIcons name="check-circle" size={14} color="#30D158" />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#30D158' }}>Ready</Text>
+                      </View>
+                    )}
+                  </View>
+                  {wizFrontImageUri ? (
+                    <View>
+                      <Image source={{ uri: wizFrontImageUri }} style={{ width: '100%', height: 135, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                        <TouchableOpacity
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
+                          onPress={() => handlePickWizardDocImage('front', 'camera')}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#00E5FF' }}>Retake Camera</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(5,194,121,0.15)' }}
+                          onPress={() => handlePickWizardDocImage('front', 'gallery')}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#05c279' }}>Change Gallery</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 10, backgroundColor: 'rgba(0,229,255,0.12)', borderWidth: 1, borderColor: 'rgba(0,229,255,0.3)' }}
+                        onPress={() => handlePickWizardDocImage('front', 'camera')}
+                      >
+                        <MaterialCommunityIcons name="camera" size={17} color="#00E5FF" />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#00E5FF' }}>Take Photo</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 10, backgroundColor: 'rgba(5,194,121,0.12)', borderWidth: 1, borderColor: 'rgba(5,194,121,0.3)' }}
+                        onPress={() => handlePickWizardDocImage('front', 'gallery')}
+                      >
+                        <MaterialCommunityIcons name="image" size={17} color="#05c279" />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#05c279' }}>Gallery</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+
+                {/* Back Photo */}
+                <View style={{ marginBottom: 8, padding: 12, borderRadius: 12, backgroundColor: activeTheme.tableHeaderBg, borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary }}>Document Back Photo (Optional)</Text>
+                    {wizBackImageUri && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <MaterialCommunityIcons name="check-circle" size={14} color="#30D158" />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#30D158' }}>Ready</Text>
+                      </View>
+                    )}
+                  </View>
+                  {wizBackImageUri ? (
+                    <View>
+                      <Image source={{ uri: wizBackImageUri }} style={{ width: '100%', height: 135, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+                        <TouchableOpacity
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
+                          onPress={() => handlePickWizardDocImage('back', 'camera')}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#00E5FF' }}>Retake Camera</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(5,194,121,0.15)' }}
+                          onPress={() => handlePickWizardDocImage('back', 'gallery')}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#05c279' }}>Change Gallery</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 10, backgroundColor: 'rgba(0,229,255,0.12)', borderWidth: 1, borderColor: 'rgba(0,229,255,0.3)' }}
+                        onPress={() => handlePickWizardDocImage('back', 'camera')}
+                      >
+                        <MaterialCommunityIcons name="camera" size={17} color="#00E5FF" />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#00E5FF' }}>Take Photo</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 10, backgroundColor: 'rgba(5,194,121,0.12)', borderWidth: 1, borderColor: 'rgba(5,194,121,0.3)' }}
+                        onPress={() => handlePickWizardDocImage('back', 'gallery')}
+                      >
+                        <MaterialCommunityIcons name="image" size={17} color="#05c279" />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#05c279' }}>Gallery</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              </View>
+            )}
+
+            {/* STEP 5: LIVE CAMERA SELFIE + FINAL REVIEW & 1-REQUEST SUBMIT */}
+            {wizStep === 5 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 5 of 5 · Live Selfie & Final Submit
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Capture your live front-camera selfie, review all 5 steps below, and submit everything in one server request.
+                </Text>
+
+                {/* Live Selfie Capture Box */}
+                <View style={{ alignItems: 'center', padding: 14, borderRadius: 14, backgroundColor: activeTheme.tableHeaderBg, borderWidth: 1, borderColor: wizSelfieImageUri ? 'rgba(48,209,88,0.45)' : '#00E5FF', marginBottom: 14 }}>
+                  {wizSelfieImageUri ? (
+                    <>
+                      <View style={{ width: 96, height: 96, borderRadius: 48, borderWidth: 3, borderColor: '#30D158', overflow: 'hidden', marginBottom: 8 }}>
+                        <Image source={{ uri: wizSelfieImageUri }} style={{ width: '100%', height: '100%' }} />
+                      </View>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#30D158', marginBottom: 8 }}>
+                        Live Selfie Ready ✅
+                      </Text>
+                    </>
+                  ) : (
+                    <View style={{ alignItems: 'center', marginBottom: 10 }}>
+                      <MaterialCommunityIcons name="face-recognition" size={38} color="#00E5FF" style={{ marginBottom: 6 }} />
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary }}>Live Camera Selfie Required *</Text>
+                      <Text style={{ fontSize: 11, color: activeTheme.textSecondary, textAlign: 'center', marginTop: 2 }}>
+                        Front camera only. Gallery uploads are disabled for fraud prevention.
+                      </Text>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    onPress={handleCaptureWizardSelfie}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 16,
+                      paddingVertical: 10,
+                      borderRadius: 10,
+                      backgroundColor: wizSelfieImageUri ? 'rgba(0,132,255,0.14)' : '#00E5FF',
+                    }}
+                  >
+                    <MaterialCommunityIcons name="camera-front-variant" size={17} color={wizSelfieImageUri ? '#0084FF' : '#0B1220'} />
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: wizSelfieImageUri ? '#0084FF' : '#0B1220' }}>
+                      {wizSelfieImageUri ? 'Retake Live Selfie' : 'Capture Live Selfie 📸'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Review Summary of Steps 1-4 */}
+                <View style={{ padding: 12, borderRadius: 12, backgroundColor: activeTheme.tableHeaderBg, borderWidth: 1, borderColor: activeTheme.cardBorder, marginBottom: 10 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 8 }}>
+                    Review Summary (Single Atomic Submit)
+                  </Text>
+                  {[
+                    { stepNum: 1 as const, title: 'Phone', val: wizPhone },
+                    { stepNum: 2 as const, title: 'Email', val: wizEmail },
+                    { stepNum: 3 as const, title: 'Address', val: `${wizAddress}${wizPincode ? ` (${wizPincode})` : ''}` },
+                    { stepNum: 4 as const, title: 'ID Proof', val: `${idTypeLabelMap[wizIdType] || wizIdType} · ${wizIdNumber}` },
+                  ].map((row) => (
+                    <View
+                      key={row.stepNum}
+                      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: activeTheme.cardBorder }}
+                    >
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: activeTheme.textSecondary }}>{row.title}</Text>
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: activeTheme.textPrimary }} numberOfLines={1}>
+                          {row.val}
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={() => setWizStep(row.stepNum)}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#0084FF' }}>Edit</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
+                    <MaterialCommunityIcons name="cloud-upload-outline" size={15} color="#05c279" />
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#05c279', flex: 1 }}>
+                      All 5 steps upload & save to the database in ONE server request.
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Wizard Navigation Footer */}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              {wizStep > 1 && (
+                <TouchableOpacity
+                  onPress={() => setWizStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4 | 5) : 1))}
+                  disabled={isSubmittingFullVerification}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 13,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: activeTheme.tableHeaderBg,
+                    borderWidth: 1,
+                    borderColor: activeTheme.cardBorder,
+                  }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>← Back</Text>
+                </TouchableOpacity>
+              )}
+
+              {wizStep < 5 ? (
+                <TouchableOpacity
+                  onPress={handleWizardNext}
+                  style={{
+                    flex: 2,
+                    paddingVertical: 13,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#0084FF',
+                  }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: '#FFFFFF' }}>Next Step →</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  onPress={handleSubmitFullVerification}
+                  disabled={isSubmittingFullVerification}
+                  style={{
+                    flex: 2,
+                    paddingVertical: 13,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#05c279',
+                  }}
+                >
+                  {isSubmittingFullVerification ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>Submit All for Verification ✅</Text>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {wizForceEdit && (
+              <TouchableOpacity
+                onPress={() => setWizForceEdit(false)}
+                style={{ alignItems: 'center', paddingTop: 12 }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '600', color: activeTheme.textSecondary }}>Cancel Edit</Text>
+              </TouchableOpacity>
+            )}
+          </GlassCard>
+        )}
       </View>
     );
   };
@@ -10416,12 +11188,8 @@ function ProviderAppContent() {
           status={profileData?.progress?.id_status || profileData?.verified_status || 'pending'}
           onOpenVerification={() => {
             setIdApprovalModalVisible(false);
-            const idStatus = (profileData?.progress?.id_status || profileData?.verified_status || '').toLowerCase();
-            if (idStatus === 'under_review' || idStatus === 'approved') {
-              setActiveSection('verification');
-            } else {
-              setKycModalVisible(true);
-            }
+            setWizStep(1);
+            setActiveSection('verification');
           }}
           theme={theme}
         />
