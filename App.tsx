@@ -1174,21 +1174,39 @@ function ProviderAppContent() {
   );
   const completionPercent = profileData?.progress?.percentage ?? (isProfile100 ? 100 : 0);
 
+  const WELCOME_TOAST_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
   useEffect(() => {
-    if (!showSplash && providerUser && !hasShownWelcomeToastRef.current) {
+    if (!showSplash && providerUser?.id && !hasShownWelcomeToastRef.current) {
       hasShownWelcomeToastRef.current = true;
-      const providerName =
-        profileData?.full_name?.trim() ||
-        [providerUser.first_name, providerUser.last_name].filter(Boolean).join(' ').trim() ||
-        profileData?.company_name?.trim() ||
-        'Service Provider';
-      setLiveToast({
-        id: Date.now(),
-        title: `👋 Welcome Again, ${providerName}!`,
-        message: 'You are online and ready to receive live bookings.',
-        type: 'success',
-        actionTab: 'dashboard',
-      });
+      const welcomeKey = `@serveasy_welcome_toast_last_shown_v1_${providerUser.id}`;
+      let cancelled = false;
+      (async () => {
+        try {
+          const lastShownRaw = await AsyncStorage.getItem(welcomeKey);
+          const lastShownMs = lastShownRaw ? Number(lastShownRaw) : 0;
+          if (Number.isFinite(lastShownMs) && lastShownMs > 0 && Date.now() - lastShownMs < WELCOME_TOAST_COOLDOWN_MS) {
+            return;
+          }
+          await AsyncStorage.setItem(welcomeKey, String(Date.now()));
+          if (cancelled) return;
+          const providerName =
+            profileData?.full_name?.trim() ||
+            [providerUser.first_name, providerUser.last_name].filter(Boolean).join(' ').trim() ||
+            profileData?.company_name?.trim() ||
+            'Service Provider';
+          setLiveToast({
+            id: Date.now(),
+            title: `👋 Welcome Again, ${providerName}!`,
+            message: 'You are online and ready to receive live bookings.',
+            type: 'success',
+            actionTab: 'dashboard',
+          });
+        } catch (_) {}
+      })();
+      return () => {
+        cancelled = true;
+      };
     }
   }, [showSplash, providerUser, profileData]);
 
@@ -8322,13 +8340,25 @@ function ProviderAppContent() {
             setActiveSection('dashboard');
             loadLiveData(true, user.id);
             const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || 'Service Provider';
-            setLiveToast({
-              id: Date.now(),
-              title: `👋 Welcome Again, ${fullName}!`,
-              message: `Logged in successfully as ${fullName}.`,
-              type: 'success',
-              actionTab: 'dashboard',
-            });
+            const welcomeKey = `@serveasy_welcome_toast_last_shown_v1_${user.id}`;
+            (async () => {
+              try {
+                const lastShownRaw = await AsyncStorage.getItem(welcomeKey);
+                const lastShownMs = lastShownRaw ? Number(lastShownRaw) : 0;
+                const canShowWelcome =
+                  !Number.isFinite(lastShownMs) || lastShownMs <= 0 || Date.now() - lastShownMs >= WELCOME_TOAST_COOLDOWN_MS;
+                if (canShowWelcome) {
+                  await AsyncStorage.setItem(welcomeKey, String(Date.now()));
+                }
+                setLiveToast({
+                  id: Date.now(),
+                  title: canShowWelcome ? `👋 Welcome Again, ${fullName}!` : '✅ Signed In',
+                  message: `Logged in successfully as ${fullName}.`,
+                  type: 'success',
+                  actionTab: 'dashboard',
+                });
+              } catch (_) {}
+            })();
           }}
         />
 
