@@ -4178,20 +4178,20 @@ function ProviderAppContent() {
         intensity={activeTheme.glassIntensity}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 210 }}>
-            <MaterialCommunityIcons name="shield-lock-outline" size={24} color="#FF9500" />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
+          <View style={{ flex: 1, minWidth: 210 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <MaterialCommunityIcons name="shield-lock-outline" size={20} color="#FF9500" />
+              <Text style={{ flex: 1, fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
                 ID Verification Required to Add Services
               </Text>
-              <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 2 }}>
-                {idProofStatus === 'under_review'
-                  ? 'Your Government ID Proof is under admin review. Adding services unlocks once approved.'
-                  : idProofStatus === 'rejected'
-                    ? 'Your ID verification was rejected. Resubmit your Government ID Proof to add services.'
-                    : 'Complete your Provider ID Verification to unlock adding and offering services.'}
-              </Text>
             </View>
+            <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 4 }}>
+              {idProofStatus === 'under_review'
+                ? 'Your Government ID Proof is under admin review. Adding services unlocks once approved.'
+                : idProofStatus === 'rejected'
+                  ? 'Your ID verification was rejected. Resubmit your Government ID Proof to add services.'
+                  : 'Complete your Provider ID Verification to unlock adding and offering services.'}
+            </Text>
           </View>
           <TouchableOpacity
             onPress={() => setActiveSection('verification')}
