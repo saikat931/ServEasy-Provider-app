@@ -4502,11 +4502,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 1: PERSONAL DETAILS */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('personal')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(0, 132, 255, 0.15)' }]}>
                 <MaterialCommunityIcons name="account-outline" size={20} color="#0084FF" />
@@ -4540,15 +4536,11 @@ function ProviderAppContent() {
                 {openProfileSection === 'personal' ? 'Close' : 'Edit'}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {/* Pretty Summary Box (Closed) */}
           {openProfileSection !== 'personal' ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => toggleProfileSection('personal')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Full Name</Text>
                 <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]}>{formFullName || 'Not provided'}</Text>
@@ -4591,10 +4583,10 @@ function ProviderAppContent() {
                 </View>
               )}
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to open form and edit</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             /* Open Form View */
             <View style={styles.prettyFormWrap}>
@@ -4739,11 +4731,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 2: CONTACT INFORMATION */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('contact')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
                 <MaterialCommunityIcons name="phone-in-talk-outline" size={20} color="#38BDF8" />
@@ -4777,15 +4765,11 @@ function ProviderAppContent() {
                 {openProfileSection === 'contact' ? 'Close' : 'Edit'}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {/* Pretty Summary Box (Closed) */}
           {openProfileSection !== 'contact' ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => toggleProfileSection('contact')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Primary Phone</Text>
                 <View style={styles.prettySummaryValWrap}>
@@ -4817,10 +4801,10 @@ function ProviderAppContent() {
                 </Text>
               </View>
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to open form and edit</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             /* Open Form View */
             <View style={styles.prettyFormWrap}>
@@ -4904,11 +4888,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 3: LOCATION & SERVICE AREA */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('location')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(5, 194, 121, 0.15)' }]}>
                 <MaterialCommunityIcons name="map-marker-radius" size={20} color="#05c279" />
@@ -4942,15 +4922,11 @@ function ProviderAppContent() {
                 {openProfileSection === 'location' ? 'Close' : 'Edit'}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {/* Pretty Summary Box (Closed) */}
           {openProfileSection !== 'location' ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => toggleProfileSection('location')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Doorstep Address</Text>
                 <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]} numberOfLines={2}>
@@ -4981,10 +4957,10 @@ function ProviderAppContent() {
                 </Text>
               </View>
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to open form and edit</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             /* Open Form View */
             <View style={styles.prettyFormWrap}>
@@ -5268,11 +5244,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 4: PROFESSIONAL & EXPERIENCE */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('professional')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(168, 85, 247, 0.15)' }]}>
                 <MaterialCommunityIcons name="briefcase-outline" size={20} color="#A855F7" />
@@ -5306,15 +5278,11 @@ function ProviderAppContent() {
                 {openProfileSection === 'professional' ? 'Close' : 'Edit'}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {/* Pretty Summary Box (Closed) */}
           {openProfileSection !== 'professional' ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => toggleProfileSection('professional')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Experience</Text>
                 <View style={[styles.prettyValueChip, { backgroundColor: 'rgba(168, 85, 247, 0.12)' }]}>
@@ -5345,10 +5313,10 @@ function ProviderAppContent() {
                 </View>
               ) : null}
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to open form and edit</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             /* Open Form View */
             <View style={styles.prettyFormWrap}>
@@ -5464,11 +5432,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 5: RATES & SALARY EXPECTATIONS */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('rates')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
                 <MaterialCommunityIcons name="currency-inr" size={20} color="#F59E0B" />
@@ -5502,15 +5466,11 @@ function ProviderAppContent() {
                 {openProfileSection === 'rates' ? 'Close' : 'Edit'}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {/* Pretty Summary Box (Closed) */}
           {openProfileSection !== 'rates' ? (
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => toggleProfileSection('rates')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.ratesSummaryGrid}>
                 <View style={[styles.ratesSummaryCard, { backgroundColor: activeTheme.tableHeaderBg, borderColor: activeTheme.cardBorder }]}>
                   <Text style={[styles.ratesSummaryCardLabel, { color: activeTheme.textSecondary }]}>Hourly Rate</Text>
@@ -5533,10 +5493,10 @@ function ProviderAppContent() {
                 </View>
               </View>
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap to open form and edit</Text>
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
+                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             /* Open Form View */
             <View style={styles.prettyFormWrap}>
@@ -5758,11 +5718,7 @@ function ProviderAppContent() {
 
         {/* CONTAINER 7: REGISTER AS A SHOP FORM */}
         <GlassCard theme={theme} style={styles.prettyProfileBox} intensity={activeTheme.glassIntensity}>
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => toggleProfileSection('shop')}
-            style={styles.prettyBoxHeader}
-          >
+          <View style={styles.prettyBoxHeader}>
             <View style={styles.prettyBoxTitleWrap}>
               <View style={[styles.prettyBoxIconWrap, { backgroundColor: 'rgba(5, 194, 121, 0.16)' }]}>
                 <MaterialCommunityIcons
@@ -5806,14 +5762,10 @@ function ProviderAppContent() {
                 {openProfileSection === 'shop' ? 'Close' : (hasCompany ? 'Edit' : 'Register')}
               </Text>
             </TouchableOpacity>
-          </TouchableOpacity>
+          </View>
 
           {openProfileSection !== 'shop' ? (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => toggleProfileSection('shop')}
-              style={styles.prettySummaryContent}
-            >
+            <View style={styles.prettySummaryContent}>
               <View style={styles.prettySummaryRow}>
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Account Type</Text>
                 <View
@@ -5853,12 +5805,12 @@ function ProviderAppContent() {
                 </Text>
               </View>
               <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="gesture-tap" size={13} color="#05c279" />
+                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
                 <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>
-                  {hasCompany ? 'Tap to open form and edit' : 'Tap to open form and register as a Shop'}
+                  {hasCompany ? 'Tap the pencil icon to edit' : 'Tap the pencil icon to register as a Shop'}
                 </Text>
               </View>
-            </TouchableOpacity>
+            </View>
           ) : (
             <View style={styles.prettyFormWrap}>
               <View style={styles.webFormRow}>
