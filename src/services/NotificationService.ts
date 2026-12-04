@@ -18,6 +18,17 @@ const PROFILE_REMINDER_PREFIX = 'profile-reminder-';
 const PROFILE_REMINDER_SIG_PREFIX = '@serveasy_profile_reminder_sig_';
 const REMOTE_PUSH_SYNC_PREFIX = '@serveasy_remote_push_synced_';
 const PROVIDER_ALERTS_KEY_PREFIX = 'serveasy_provider_alerts_';
+export const ALERT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
+
+export function isAlertWithinRetention(timestamp?: string, nowMs = Date.now()): boolean {
+  if (!timestamp) return false;
+  const ts = new Date(timestamp).getTime();
+  return Number.isFinite(ts) && nowMs - ts <= ALERT_RETENTION_MS;
+}
+
+export function pruneExpiredAlerts<T extends { timestamp?: string }>(alerts: T[], nowMs = Date.now()): T[] {
+  return alerts.filter((item) => isAlertWithinRetention(item?.timestamp, nowMs));
+}
 
 function getNotificationsModule(): typeof import('expo-notifications') | null {
   try {
@@ -137,7 +148,7 @@ async function recordProfileReminderInAlerts(providerId: number, data: Record<st
       fieldKey: String(data.fieldKey),
       read: false,
     };
-    const filtered = list.filter((item) => item?.id !== alertId);
+    const filtered = pruneExpiredAlerts(list).filter((item) => item?.id !== alertId);
     const updated = [nextItem, ...filtered].slice(0, 100);
     await AsyncStorage.setItem(storageKey, JSON.stringify(updated));
   } catch (_) {}

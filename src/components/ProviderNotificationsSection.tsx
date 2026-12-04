@@ -11,6 +11,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GlassCard } from './GlassCard';
 import { ProviderBooking } from '../services/api';
+import { isAlertWithinRetention, pruneExpiredAlerts } from '../services/NotificationService';
 
 export interface StoredAlertItem {
   id: string;
@@ -56,16 +57,20 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
   // Generate notifications from recent bookings + system events
   const loadAlerts = useCallback(async () => {
     try {
+      const nowMs = Date.now();
       const savedRaw = await AsyncStorage.getItem(storageKey);
-      let localAlerts: StoredAlertItem[] = savedRaw ? JSON.parse(savedRaw) : [];
+      const rawLocalAlerts: StoredAlertItem[] = savedRaw ? JSON.parse(savedRaw) : [];
+      // Auto-clear any alerts older than 2 days
+      const localAlerts = pruneExpiredAlerts(rawLocalAlerts, nowMs);
 
-      // Synthesize booking alerts from live bookings if not already present
+      // Synthesize booking alerts from live bookings within the last 2 days if not already present
       const existingIds = new Set(localAlerts.map((a) => a.id));
 
       const bookingAlerts: StoredAlertItem[] = [];
-      bookings.slice(0, 30).forEach((b) => {
+      bookings.slice(0, 50).forEach((b) => {
         const id = `booking_${b.id || b.numericId}_${b.status}`;
-        if (!existingIds.has(id)) {
+        const timestamp = b.completedAt || b.createdAt || b.date || new Date(nowMs).toISOString();
+        if (!existingIds.has(id) && isAlertWithinRetention(timestamp, nowMs)) {
           let title = 'Booking Alert';
           let msg = `Booking #${b.bookingNumber} for ${b.serviceName}`;
           if (b.status === 'pending') {
@@ -87,7 +92,7 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
             title,
             message: msg,
             type: 'booking',
-            timestamp: b.completedAt || b.createdAt || b.date || new Date().toISOString(),
+            timestamp,
             bookingId: b.numericId,
             bookingNumber: b.bookingNumber,
             read: false,
@@ -102,12 +107,12 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
           title: '🛡️ Provider System Online',
           message: 'Welcome to ServEasy Partner Portal. Live bookings and emergency dispatch are active.',
           type: 'system',
-          timestamp: new Date(Date.now() - 3600000).toISOString(),
+          timestamp: new Date(nowMs - 3600000).toISOString(),
           read: true,
         });
       }
 
-      const merged = [...bookingAlerts, ...localAlerts];
+      const merged = pruneExpiredAlerts([...bookingAlerts, ...localAlerts], nowMs);
       // Sort newest first
       merged.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
@@ -240,6 +245,10 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
           )}
         </View>
       </View>
+
+      <Text style={{ fontSize: 11, color: secondaryText, marginBottom: 10 }}>
+        Showing alerts from the last 2 days · Older alerts are auto-cleared
+      </Text>
 
       {/* Notifications List */}
       <ScrollView
