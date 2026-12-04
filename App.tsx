@@ -7125,7 +7125,9 @@ function ProviderAppContent() {
                   </View>
                   {wizFrontImageUri ? (
                     <View>
-                      <Image source={{ uri: wizFrontImageUri }} style={{ width: '100%', height: 135, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ width: '100%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)', borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                        <Image source={{ uri: wizFrontImageUri }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                      </View>
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                         <TouchableOpacity
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
@@ -7174,7 +7176,9 @@ function ProviderAppContent() {
                   </View>
                   {wizBackImageUri ? (
                     <View>
-                      <Image source={{ uri: wizBackImageUri }} style={{ width: '100%', height: 135, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ width: '100%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)', borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                        <Image source={{ uri: wizBackImageUri }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                      </View>
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                         <TouchableOpacity
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
@@ -11322,7 +11326,9 @@ function ProviderAppContent() {
                   </View>
                   {kycFrontImage ? (
                     <View style={{ alignItems: 'center', marginVertical: 6 }}>
-                      <Image source={{ uri: kycFrontImage }} style={{ width: '100%', height: 140, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ width: '100%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)', borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                        <Image source={{ uri: kycFrontImage }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                      </View>
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                         <TouchableOpacity
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
@@ -11381,7 +11387,9 @@ function ProviderAppContent() {
                   </View>
                   {kycBackImage ? (
                     <View style={{ alignItems: 'center', marginVertical: 6 }}>
-                      <Image source={{ uri: kycBackImage }} style={{ width: '100%', height: 140, borderRadius: 10, resizeMode: 'cover' }} />
+                      <View style={{ width: '100%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: theme === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)', borderWidth: 1, borderColor: activeTheme.cardBorder }}>
+                        <Image source={{ uri: kycBackImage }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+                      </View>
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                         <TouchableOpacity
                           style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(0,229,255,0.15)' }}
