@@ -1409,6 +1409,13 @@ function ProviderAppContent() {
           NotificationService.recordProfileReminderInAlerts(activeProviderIdRef.current, data);
         }
         navigateToProfileSection(data?.profileSection ? String(data.profileSection) : undefined);
+      },
+      (data) => {
+        if (activeProviderIdRef.current && data) {
+          NotificationService.recordApprovalInAlerts(activeProviderIdRef.current, data);
+          loadLiveDataRef.current(false);
+        }
+        setActiveSection(data?.actionTab === 'verification' ? 'verification' : 'services');
       }
     );
 
@@ -1437,6 +1444,22 @@ function ProviderAppContent() {
           message: `Your "${fieldLabel}" field is still blank. Tap to complete your profile.`,
           type: 'info',
           actionTab: 'profile',
+        });
+      },
+      (data) => {
+        if (activeProviderIdRef.current) {
+          NotificationService.recordApprovalInAlerts(activeProviderIdRef.current, data);
+          loadLiveDataRef.current(false);
+        }
+        const isService = data?.type === 'service_approved';
+        setLiveToast({
+          id: Date.now(),
+          title: isService ? '🎉 Service Approved!' : '✅ ID Verification Approved!',
+          message: isService
+            ? 'Your service has been approved and is now live for customers.'
+            : 'Your Provider ID Verification is approved! You can now add services and go online.',
+          type: 'success',
+          actionTab: 'services',
         });
       }
     );

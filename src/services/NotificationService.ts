@@ -500,12 +500,38 @@ class NotificationServiceManager {
 
   public recordProfileReminderInAlerts = recordProfileReminderInAlerts;
 
+  public async recordApprovalInAlerts(providerId: number, data: Record<string, any>): Promise<void> {
+    if (!providerId) return;
+    try {
+      const storageKey = `${PROVIDER_ALERTS_KEY_PREFIX}${providerId}`;
+      const raw = await AsyncStorage.getItem(storageKey);
+      const list: Array<Record<string, any>> = raw ? JSON.parse(raw) : [];
+      const isService = data?.type === 'service_approved';
+      const alertId = isService
+        ? `service_approved_${String(data?.service_id || Date.now())}`
+        : `verification_approved_${Date.now()}`;
+      const nextItem = {
+        id: alertId,
+        title: isService ? '🎉 Service Approved!' : '✅ ID Verification Approved!',
+        message: isService
+          ? 'Your service has been approved and is now live for customers.'
+          : 'Your Provider ID Verification is approved! You can now add services and go online.',
+        type: 'system',
+        timestamp: new Date().toISOString(),
+        read: false,
+      };
+      const filtered = pruneExpiredAlerts(list).filter((item) => item?.id !== alertId);
+      await AsyncStorage.setItem(storageKey, JSON.stringify([nextItem, ...filtered].slice(0, 100)));
+    } catch (_) {}
+  }
+
   /**
    * Subscribe to incoming push/scheduled notifications delivered while the JS runtime is awake.
    */
   public subscribeToForegroundNotification(
     onBookingPush: (data: Record<string, any>) => void,
-    onProfileReminder?: (data: Record<string, any>) => void
+    onProfileReminder?: (data: Record<string, any>) => void,
+    onApprovalPush?: (data: Record<string, any>) => void
   ): () => void {
     const Notifications = getNotificationsModule();
     if (!Notifications || !Notifications.addNotificationReceivedListener) return () => {};
@@ -515,7 +541,9 @@ class NotificationServiceManager {
       sub = Notifications.addNotificationReceivedListener((notification) => {
         const data = notification?.request?.content?.data as Record<string, any> | undefined;
         if (!data) return;
-        if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
+        if (data.type === 'verification_approved' || data.type === 'service_approved' || data.actionTab === 'services') {
+          onApprovalPush?.(data);
+        } else if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
           onProfileReminder?.(data);
         } else if (data.type === 'pending_bookings' || data.actionTab === 'bookings') {
           onBookingPush(data);
@@ -537,14 +565,17 @@ class NotificationServiceManager {
    */
   public subscribeToNotificationTap(
     onOpenPendingBookings: (data?: Record<string, any>) => void,
-    onOpenProfileReminder?: (data?: Record<string, any>) => void
+    onOpenProfileReminder?: (data?: Record<string, any>) => void,
+    onOpenApproval?: (data?: Record<string, any>) => void
   ): () => void {
     const Notifications = getNotificationsModule();
     if (!Notifications) return () => {};
 
     const dispatchTap = (data?: Record<string, any>) => {
       if (!data) return;
-      if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
+      if (data.type === 'verification_approved' || data.type === 'service_approved' || data.actionTab === 'services') {
+        onOpenApproval?.(data);
+      } else if (data.type === 'profile_incomplete' || data.actionTab === 'profile') {
         onOpenProfileReminder?.(data);
       } else if (data.actionTab === 'bookings' || data.type === 'pending_bookings') {
         onOpenPendingBookings(data);
@@ -565,7 +596,10 @@ class NotificationServiceManager {
             lastData.actionTab === 'bookings' ||
             lastData.type === 'pending_bookings' ||
             lastData.actionTab === 'profile' ||
-            lastData.type === 'profile_incomplete'
+            lastData.type === 'profile_incomplete' ||
+            lastData.actionTab === 'services' ||
+            lastData.type === 'verification_approved' ||
+            lastData.type === 'service_approved'
           ) {
             Notifications.clearLastNotificationResponse?.();
           }
