@@ -1173,6 +1173,17 @@ function ProviderAppContent() {
     (profileData?.progress?.percentage ?? 0) >= 100
   );
   const completionPercent = profileData?.progress?.percentage ?? (isProfile100 ? 100 : 0);
+  const idProofStatus = (
+    profileData?.progress?.pillars?.id_proof?.status ||
+    profileData?.progress?.id_status ||
+    profileData?.verified_status ||
+    'pending'
+  ).toLowerCase();
+  const isProviderIdVerified =
+    Boolean(profileData) &&
+    (Boolean(profileData?.progress?.pillars?.id_proof?.done) ||
+      idProofStatus === 'approved' ||
+      idProofStatus === 'verified');
 
   const WELCOME_TOAST_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -2599,7 +2610,29 @@ function ProviderAppContent() {
     };
   };
 
+  const promptIdVerificationRequired = () => {
+    const hasSubmittedId = Boolean(profileData?.progress?.pillars?.id_proof?.val);
+    let msg = 'Provider ID verification is required before adding services. Please submit your Government ID Proof first.';
+    if (idProofStatus === 'rejected') {
+      msg = 'Your Government ID verification was rejected. Please resubmit a valid ID Proof before adding services.';
+    } else if (idProofStatus === 'under_review' || (idProofStatus === 'pending' && hasSubmittedId)) {
+      msg = 'Your Government ID Proof is currently under admin review. You can add services once your ID verification is approved.';
+    }
+    Alert.alert(
+      'ID Verification Required',
+      msg,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Verify ID Now', onPress: () => setActiveSection('verification') },
+      ]
+    );
+  };
+
   const openAddServiceModal = () => {
+    if (!isProviderIdVerified) {
+      promptIdVerificationRequired();
+      return;
+    }
     setAddServiceDraft(createEmptyServiceDraft());
     setAddSubDropdownOpen(false);
     setAddModeDropdownOpen(false);
@@ -2675,6 +2708,11 @@ function ProviderAppContent() {
       .filter(Boolean);
 
   const handleAddService = async () => {
+    if (!isProviderIdVerified) {
+      setAddServiceModalVisible(false);
+      promptIdVerificationRequired();
+      return;
+    }
     const cleanName = addServiceDraft.name.trim();
     const cleanDesc = addServiceDraft.description.trim();
     const cleanSub = addServiceDraft.subcategory.trim();
@@ -7183,13 +7221,84 @@ function ProviderAppContent() {
                       {providerRole !== 'staff' && (
                         <TouchableOpacity
                           onPress={openAddServiceModal}
-                          style={[styles.sectionAddBtn, { backgroundColor: activeTheme.accentBtnBg }]}
+                          style={[
+                            styles.sectionAddBtn,
+                            {
+                              backgroundColor: isProviderIdVerified
+                                ? activeTheme.accentBtnBg
+                                : theme === 'dark'
+                                  ? 'rgba(255, 149, 0, 0.16)'
+                                  : 'rgba(255, 149, 0, 0.14)',
+                              borderWidth: isProviderIdVerified ? 0 : 1,
+                              borderColor: isProviderIdVerified ? 'transparent' : 'rgba(255, 149, 0, 0.4)',
+                            },
+                          ]}
                         >
-                          <MaterialCommunityIcons name="plus" size={18} color={activeTheme.accentBtnText} />
-                          <Text style={[styles.sectionAddBtnText, { color: activeTheme.accentBtnText }]}>Add Service</Text>
+                          <MaterialCommunityIcons
+                            name={isProviderIdVerified ? 'plus' : 'lock-outline'}
+                            size={18}
+                            color={isProviderIdVerified ? activeTheme.accentBtnText : '#FF9500'}
+                          />
+                          <Text
+                            style={[
+                              styles.sectionAddBtnText,
+                              { color: isProviderIdVerified ? activeTheme.accentBtnText : '#FF9500' },
+                            ]}
+                          >
+                            {isProviderIdVerified ? 'Add Service' : 'Verify ID to Add'}
+                          </Text>
                         </TouchableOpacity>
                       )}
                     </View>
+
+                    {providerRole !== 'staff' && !isProviderIdVerified && (
+                      <GlassCard
+                        theme={theme}
+                        style={[
+                          styles.webProfileCard,
+                          {
+                            borderColor: 'rgba(255, 149, 0, 0.45)',
+                            backgroundColor: theme === 'dark' ? 'rgba(255, 149, 0, 0.08)' : 'rgba(255, 149, 0, 0.06)',
+                            marginTop: 12,
+                            marginBottom: 4,
+                          },
+                        ]}
+                        intensity={activeTheme.glassIntensity}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 210 }}>
+                            <MaterialCommunityIcons name="shield-lock-outline" size={24} color="#FF9500" />
+                            <View style={{ flex: 1 }}>
+                              <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
+                                ID Verification Required to Add Services
+                              </Text>
+                              <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 2 }}>
+                                {idProofStatus === 'under_review'
+                                  ? 'Your Government ID Proof is under admin review. Adding services unlocks once approved.'
+                                  : idProofStatus === 'rejected'
+                                    ? 'Your ID verification was rejected. Resubmit your Government ID Proof to add services.'
+                                    : 'Complete your Provider ID Verification to unlock adding and offering services.'}
+                              </Text>
+                            </View>
+                          </View>
+                          <TouchableOpacity
+                            onPress={() => setActiveSection('verification')}
+                            style={{
+                              backgroundColor: '#FF9500',
+                              paddingHorizontal: 14,
+                              paddingVertical: 9,
+                              borderRadius: 10,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            <MaterialCommunityIcons name="card-account-details-outline" size={16} color="#FFFFFF" />
+                            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Verify ID</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </GlassCard>
+                    )}
 
                     {services.length === 0 ? (
                       <GlassCard
@@ -7197,10 +7306,18 @@ function ProviderAppContent() {
                         style={[styles.emptyCard, { borderColor: activeTheme.cardBorder, marginTop: 16 }]}
                         intensity={activeTheme.glassIntensity}
                       >
-                        <MaterialCommunityIcons name="layers-outline" size={42} color={activeTheme.textSecondary} />
-                        <Text style={[styles.emptyTableTitle, { color: activeTheme.textPrimary }]}>No Services Registered</Text>
+                        <MaterialCommunityIcons
+                          name={providerRole !== 'staff' && !isProviderIdVerified ? 'shield-alert-outline' : 'layers-outline'}
+                          size={42}
+                          color={providerRole !== 'staff' && !isProviderIdVerified ? '#FF9500' : activeTheme.textSecondary}
+                        />
+                        <Text style={[styles.emptyTableTitle, { color: activeTheme.textPrimary }]}>
+                          {providerRole !== 'staff' && !isProviderIdVerified ? 'ID Verification Required' : 'No Services Registered'}
+                        </Text>
                         <Text style={[styles.emptyTableSub, { color: activeTheme.textSecondary, textAlign: 'center' }]}>
-                          You have not added any services to your profile yet.{'\n'}Tap "+ Add Service" above to register your service offerings.
+                          {providerRole !== 'staff' && !isProviderIdVerified
+                            ? 'Complete and verify your Provider ID in ID Verification before adding services.'
+                            : 'You have not added any services to your profile yet.\nTap "+ Add Service" above to register your service offerings.'}
                         </Text>
                       </GlassCard>
                     ) : (
@@ -8092,8 +8209,8 @@ function ProviderAppContent() {
                     <Text style={[styles.drawerMenuTitle, { color: activeTheme.textPrimary }]}>
                       Add New Service
                     </Text>
-                    <Text style={[styles.drawerMenuSub, { color: activeTheme.textSecondary }]}>
-                      Expand your service offerings
+                    <Text style={[styles.drawerMenuSub, { color: isProviderIdVerified ? activeTheme.textSecondary : '#FF9500' }]}>
+                      {isProviderIdVerified ? 'Expand your service offerings' : 'ID verification required first'}
                     </Text>
                   </View>
                   <MaterialCommunityIcons name="arrow-top-right" size={16} color={activeTheme.textSecondary} />
