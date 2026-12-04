@@ -532,8 +532,11 @@ function ProviderAppContent() {
   const [wizIdType, setWizIdType] = useState<'aadhaar' | 'pan' | 'voter_id' | 'driving_license' | 'passport'>('aadhaar');
   const [wizIdNumber, setWizIdNumber] = useState('');
   const [wizFrontImageUri, setWizFrontImageUri] = useState<string | null>(null);
+  const [wizFrontBase64, setWizFrontBase64] = useState<string | null>(null);
   const [wizBackImageUri, setWizBackImageUri] = useState<string | null>(null);
+  const [wizBackBase64, setWizBackBase64] = useState<string | null>(null);
   const [wizSelfieImageUri, setWizSelfieImageUri] = useState<string | null>(null);
+  const [wizSelfieBase64, setWizSelfieBase64] = useState<string | null>(null);
   const [isDetectingWizLoc, setIsDetectingWizLoc] = useState(false);
   const [isSubmittingFullVerification, setIsSubmittingFullVerification] = useState(false);
 
@@ -641,8 +644,11 @@ function ProviderAppContent() {
     }
     setWizIdNumber(verRec?.id_number && verRec.id_number !== 'VERIFY' ? verRec.id_number : '');
     setWizFrontImageUri(verRec?.id_front_image || null);
+    setWizFrontBase64(null);
     setWizBackImageUri(verRec?.id_back_image || null);
+    setWizBackBase64(null);
     setWizSelfieImageUri(verRec?.selfie_image || profileData.progress?.pillars?.selfie?.url || profileData.avatar_url || null);
+    setWizSelfieBase64(null);
   }, [profileData, activeProviderId, providerUser, wizInitializedForId]);
 
   // ─── Provider KYC Verification Status Helper ─────────────────────────────────
@@ -1663,8 +1669,11 @@ function ProviderAppContent() {
     setWizStep(1);
     setWizIdNumber('');
     setWizFrontImageUri(null);
+    setWizFrontBase64(null);
     setWizBackImageUri(null);
+    setWizBackBase64(null);
     setWizSelfieImageUri(null);
+    setWizSelfieBase64(null);
     setLogoutModalVisible(false);
     await clearStoredProviderUser();
     setProviderUser(null);
@@ -2678,20 +2687,24 @@ function ProviderAppContent() {
           Alert.alert('Permission Denied', 'Camera permission is required to photograph your ID document.');
           return;
         }
-        result = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 0.85 });
+        result = await ImagePicker.launchCameraAsync({ allowsEditing: false, quality: 0.45, base64: true });
       } else {
         result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ImagePicker.MediaTypeOptions ? ImagePicker.MediaTypeOptions.Images : ['images'],
           allowsEditing: false,
-          quality: 0.85,
+          quality: 0.45,
+          base64: true,
         });
       }
       if (result?.canceled || !result?.assets?.[0]?.uri) return;
       const localUri = result.assets[0].uri;
+      const assetB64 = result.assets[0].base64 || null;
       if (side === 'front') {
         setWizFrontImageUri(localUri);
+        setWizFrontBase64(assetB64);
       } else {
         setWizBackImageUri(localUri);
+        setWizBackBase64(assetB64);
       }
     } catch (err: any) {
       Alert.alert('Selection Error', err?.message || 'Could not select document image.');
@@ -2720,10 +2733,12 @@ function ProviderAppContent() {
         cameraType: cameraTypeVal,
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.85,
+        quality: 0.45,
+        base64: true,
       });
       if (result?.canceled || !result?.assets?.[0]?.uri) return;
       setWizSelfieImageUri(result.assets[0].uri);
+      setWizSelfieBase64(result.assets[0].base64 || null);
     } catch (err: any) {
       Alert.alert('Camera Error', err?.message || 'Could not capture live selfie.');
     }
@@ -2806,8 +2821,11 @@ function ProviderAppContent() {
         id_type: wizIdType,
         id_number: wizIdNumber.trim(),
         id_front_uri: wizFrontImageUri!,
+        id_front_base64: wizFrontBase64,
         id_back_uri: wizBackImageUri || undefined,
+        id_back_base64: wizBackBase64,
         selfie_uri: wizSelfieImageUri!,
+        selfie_base64: wizSelfieBase64,
       });
 
       if (res.success) {

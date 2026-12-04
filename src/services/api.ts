@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 
 // Dynamically determine the backend API base endpoint
 const getBaseApiUrl = (): string => {
@@ -1243,7 +1244,8 @@ export async function submitProviderLiveSelfieApi(
 }
 
 /**
- * Submit Complete 5-Step Provider ID Verification in ONE Single Server Request (multipart/form-data)
+ * Submit Complete 5-Step Provider ID Verification in ONE Single Server Request
+ * Uses compact compressed base64 JSON payload (immune to Android FormData multi-file failures) with URL reuse support.
  */
 export async function submitFullProviderVerificationApi(
   providerId: number,
@@ -1260,8 +1262,11 @@ export async function submitFullProviderVerificationApi(
     id_type: string;
     id_number: string;
     id_front_uri: string;
+    id_front_base64?: string | null;
     id_back_uri?: string | null;
+    id_back_base64?: string | null;
     selfie_uri: string;
+    selfie_base64?: string | null;
   }
 ): Promise<{
   success: boolean;
@@ -1274,67 +1279,115 @@ export async function submitFullProviderVerificationApi(
     return { success: false, message: 'Provider ID is required' };
   }
 
+  const resolveImageAsUrlOrDataUri = async (
+    uri: string | null | undefined,
+    precomputedB64: string | null | undefined
+  ): Promise<string> => {
+    const cleanB64 = (precomputedB64 || '').trim();
+    if (cleanB64) {
+      return cleanB64.startsWith('data:image/') ? cleanB64 : `data:image/jpeg;base64,${cleanB64}`;
+    }
+    const cleanUri = (uri || '').trim();
+    if (!cleanUri) return '';
+    if (/^https?:\/\//i.test(cleanUri) || cleanUri.startsWith('data:image/')) {
+      return cleanUri;
+    }
+    if (Platform.OS === 'web') {
+      const r = await fetch(cleanUri);
+      const blob = await r.blob();
+      const b64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read selected image'));
+        reader.readAsDataURL(blob);
+      });
+      return b64;
+    }
+    if (FileSystem.readAsStringAsync) {
+      const encodingOpt = (FileSystem as any).EncodingType?.Base64 || 'base64';
+      const rawB64 = await FileSystem.readAsStringAsync(cleanUri, { encoding: encodingOpt });
+      const rawExt = cleanUri.split('.').pop()?.split('?')[0]?.toLowerCase() || 'jpg';
+      const mime = rawExt === 'png' ? 'image/png' : rawExt === 'webp' ? 'image/webp' : 'image/jpeg';
+      return `data:${mime};base64,${rawB64}`;
+    }
+    return '';
+  };
+
   try {
-    const formData = new FormData();
-    formData.append('action', 'submit_full_verification');
-    formData.append('provider_id', String(providerId));
-    formData.append('phone', data.phone.trim());
-    if (data.alt_phone_number?.trim()) {
-      formData.append('alt_phone_number', data.alt_phone_number.trim());
+    const [frontPayload, backPayload, selfiePayload] = await Promise.all([
+      resolveImageAsUrlOrDataUri(data.id_front_uri, data.id_front_base64),
+      data.id_back_uri ? resolveImageAsUrlOrDataUri(data.id_back_uri, data.id_back_base64) : Promise.resolve(''),
+      resolveImageAsUrlOrDataUri(data.selfie_uri, data.selfie_base64),
+    ]);
+
+    if (!frontPayload) {
+      return { success: false, message: 'Could not read Government ID front photo. Please reselect it.' };
     }
-    formData.append('email', data.email.trim());
-    formData.append('location_address', data.location_address.trim());
-    if (data.other_address?.trim()) {
-      formData.append('other_address', data.other_address.trim());
+    if (!selfiePayload) {
+      return { success: false, message: 'Could not read live selfie photo. Please retake it.' };
     }
-    if (data.landmark?.trim()) {
-      formData.append('landmark', data.landmark.trim());
-    }
-    if (data.pincode?.trim()) {
-      formData.append('pincode', data.pincode.trim());
-    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+
+    const payload: Record<string, any> = {
+      action: 'submit_full_verification',
+      provider_id: providerId,
+      phone: data.phone.trim(),
+      alt_phone_number: data.alt_phone_number?.trim() || '',
+      email: data.email.trim(),
+      location_address: data.location_address.trim(),
+      other_address: data.other_address?.trim() || '',
+      landmark: data.landmark?.trim() || '',
+      pincode: data.pincode?.trim() || '',
+      id_type: data.id_type,
+      id_number: data.id_number.trim(),
+    };
     if (typeof data.latitude === 'number' && Number.isFinite(data.latitude)) {
-      formData.append('latitude', String(data.latitude));
+      payload.latitude = data.latitude;
     }
     if (typeof data.longitude === 'number' && Number.isFinite(data.longitude)) {
-      formData.append('longitude', String(data.longitude));
+      payload.longitude = data.longitude;
     }
-    formData.append('id_type', data.id_type);
-    formData.append('id_number', data.id_number.trim());
 
-    const appendMediaField = (fieldName: string, urlFieldName: string, uri: string | null | undefined, fallbackName: string) => {
-      const clean = (uri || '').trim();
-      if (!clean) return;
-      if (/^https?:\/\//i.test(clean)) {
-        formData.append(urlFieldName, clean);
+    if (frontPayload.startsWith('data:image/')) {
+      payload.id_front_base64 = frontPayload;
+    } else {
+      payload.id_front_image_url = frontPayload;
+    }
+    if (backPayload) {
+      if (backPayload.startsWith('data:image/')) {
+        payload.id_back_base64 = backPayload;
       } else {
-        const rawExt = clean.split('.').pop()?.split('?')[0]?.toLowerCase() || 'jpg';
-        const mimeType = rawExt === 'png' ? 'image/png' : rawExt === 'webp' ? 'image/webp' : 'image/jpeg';
-        const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
-        formData.append(fieldName, {
-          uri: clean,
-          name: `${fallbackName}.${ext}`,
-          type: mimeType,
-        } as any);
+        payload.id_back_image_url = backPayload;
       }
-    };
-
-    appendMediaField('id_front_image', 'id_front_image_url', data.id_front_uri, 'id_front');
-    if (data.id_back_uri) {
-      appendMediaField('id_back_image', 'id_back_image_url', data.id_back_uri, 'id_back');
     }
-    appendMediaField('selfie_image', 'selfie_image_url', data.selfie_uri, 'live_selfie');
+    if (selfiePayload.startsWith('data:image/')) {
+      payload.selfie_base64 = selfiePayload;
+    } else {
+      payload.selfie_image_url = selfiePayload;
+    }
 
-    const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php`, {
+    const res = await fetch(`${API_BASE_URL}/dealer-auth-api.php?action=submit_full_verification`, {
       method: 'POST',
       headers: {
+        'Content-Type': 'application/json',
         Accept: 'application/json',
         'X-Provider-Id': String(providerId),
       },
-      body: formData,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
     });
+    clearTimeout(timer);
 
-    const json = await res.json().catch(() => null);
+    const rawText = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(rawText.replace(/^\uFEFF/, '').trim());
+    } catch (_) {
+      json = null;
+    }
+
     if (res.ok && json?.status === 'success') {
       return {
         success: true,
@@ -1348,9 +1401,12 @@ export async function submitFullProviderVerificationApi(
       success: false,
       message: json?.message || `Submission failed (HTTP ${res.status})`,
     };
-  } catch (e) {
+  } catch (e: any) {
     console.log('[Provider API] Error submitting full verification:', e);
-    return { success: false, message: 'Network error while submitting full verification.' };
+    const reason = e?.name === 'AbortError'
+      ? 'Request timed out. Please try with smaller photos or check your internet.'
+      : (e?.message ? `Network error: ${e.message}` : 'Network error while submitting full verification.');
+    return { success: false, message: reason };
   }
 }
 
