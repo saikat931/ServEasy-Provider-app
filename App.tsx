@@ -4162,6 +4162,57 @@ function ProviderAppContent() {
     );
   };
 
+  const renderIdVerificationRequiredBanner = (containerStyle?: any) => {
+    if (providerRole === 'staff' || isProviderIdVerified) return null;
+    return (
+      <GlassCard
+        theme={theme}
+        style={[
+          styles.webProfileCard,
+          {
+            borderColor: 'rgba(255, 149, 0, 0.45)',
+            backgroundColor: theme === 'dark' ? 'rgba(255, 149, 0, 0.08)' : 'rgba(255, 149, 0, 0.06)',
+          },
+          containerStyle,
+        ]}
+        intensity={activeTheme.glassIntensity}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 210 }}>
+            <MaterialCommunityIcons name="shield-lock-outline" size={24} color="#FF9500" />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
+                ID Verification Required to Add Services
+              </Text>
+              <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 2 }}>
+                {idProofStatus === 'under_review'
+                  ? 'Your Government ID Proof is under admin review. Adding services unlocks once approved.'
+                  : idProofStatus === 'rejected'
+                    ? 'Your ID verification was rejected. Resubmit your Government ID Proof to add services.'
+                    : 'Complete your Provider ID Verification to unlock adding and offering services.'}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={() => setActiveSection('verification')}
+            style={{
+              backgroundColor: '#FF9500',
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+              borderRadius: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <MaterialCommunityIcons name="card-account-details-outline" size={16} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Verify ID</Text>
+          </TouchableOpacity>
+        </View>
+      </GlassCard>
+    );
+  };
+
   // ─── SECTION 1: DASHBOARD (OVERVIEW) ─────────────────────────────────────────
   const renderDashboardOverview = () => {
     const savedLat = profileData?.latitude ? parseFloat(profileData.latitude) : undefined;
@@ -4169,6 +4220,7 @@ function ProviderAppContent() {
 
     return (
       <View style={styles.dashboardView}>
+        {renderIdVerificationRequiredBanner({ marginBottom: 14 })}
         {/* Stats Row */}
         <View style={isMobile ? styles.statsContainerMobile : styles.statsContainer}>
           <GlassCard theme={theme} style={[styles.statCard, isMobile ? styles.statCardMobile : null]} intensity={activeTheme.glassIntensity}>
@@ -8041,54 +8093,7 @@ function ProviderAppContent() {
                       )}
                     </View>
 
-                    {providerRole !== 'staff' && !isProviderIdVerified && (
-                      <GlassCard
-                        theme={theme}
-                        style={[
-                          styles.webProfileCard,
-                          {
-                            borderColor: 'rgba(255, 149, 0, 0.45)',
-                            backgroundColor: theme === 'dark' ? 'rgba(255, 149, 0, 0.08)' : 'rgba(255, 149, 0, 0.06)',
-                            marginTop: 12,
-                            marginBottom: 4,
-                          },
-                        ]}
-                        intensity={activeTheme.glassIntensity}
-                      >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 210 }}>
-                            <MaterialCommunityIcons name="shield-lock-outline" size={24} color="#FF9500" />
-                            <View style={{ flex: 1 }}>
-                              <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
-                                ID Verification Required to Add Services
-                              </Text>
-                              <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginTop: 2 }}>
-                                {idProofStatus === 'under_review'
-                                  ? 'Your Government ID Proof is under admin review. Adding services unlocks once approved.'
-                                  : idProofStatus === 'rejected'
-                                    ? 'Your ID verification was rejected. Resubmit your Government ID Proof to add services.'
-                                    : 'Complete your Provider ID Verification to unlock adding and offering services.'}
-                              </Text>
-                            </View>
-                          </View>
-                          <TouchableOpacity
-                            onPress={() => setActiveSection('verification')}
-                            style={{
-                              backgroundColor: '#FF9500',
-                              paddingHorizontal: 14,
-                              paddingVertical: 9,
-                              borderRadius: 10,
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 6,
-                            }}
-                          >
-                            <MaterialCommunityIcons name="card-account-details-outline" size={16} color="#FFFFFF" />
-                            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Verify ID</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </GlassCard>
-                    )}
+                    {renderIdVerificationRequiredBanner({ marginTop: 12, marginBottom: 4 })}
 
                     {services.length === 0 ? (
                       <GlassCard
