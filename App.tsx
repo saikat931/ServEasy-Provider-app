@@ -2798,11 +2798,20 @@ function ProviderAppContent() {
   const validateWizardStep = (step: 1 | 2 | 3 | 4 | 5 | 6): boolean => {
     if (step === 1) {
       if (wizFullName.trim().length < 2) {
-        Alert.alert('Full Name Required', 'Please enter your full name.');
+        Alert.alert('Personal Info Required', 'Please enter your full name before proceeding.');
         return false;
       }
       if (!wizGender.trim()) {
-        Alert.alert('Gender Required', 'Please select your gender.');
+        Alert.alert('Personal Info Required', 'Please select your gender before proceeding.');
+        return false;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(wizDob.trim())) {
+        Alert.alert('Personal Info Required', 'Please enter your Date of Birth in YYYY-MM-DD format.');
+        return false;
+      }
+      const ageNum = Number(wizAge.trim());
+      if (!wizAge.trim() || !Number.isFinite(ageNum) || ageNum <= 0) {
+        Alert.alert('Personal Info Required', 'Please enter a valid age.');
         return false;
       }
       return true;
@@ -7038,19 +7047,35 @@ function ProviderAppContent() {
                 <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
                   <View style={{ flex: 1.4 }}>
                     <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
-                      Date of Birth (Optional)
+                      Date of Birth *
                     </Text>
                     <TextInput
                       style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
                       value={wizDob}
-                      onChangeText={setWizDob}
+                      onChangeText={(txt) => {
+                        setWizDob(txt);
+                        const m = txt.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                        if (m) {
+                          const y = Number(m[1]);
+                          const mo = Number(m[2]) - 1;
+                          const d = Number(m[3]);
+                          const birth = new Date(y, mo, d);
+                          const now = new Date();
+                          if (!isNaN(birth.getTime()) && birth <= now) {
+                            let calcAge = now.getFullYear() - birth.getFullYear();
+                            const md = now.getMonth() - birth.getMonth();
+                            if (md < 0 || (md === 0 && now.getDate() < birth.getDate())) calcAge--;
+                            if (calcAge > 0 && calcAge < 120) setWizAge(String(calcAge));
+                          }
+                        }
+                      }}
                       placeholder="YYYY-MM-DD"
                       placeholderTextColor={activeTheme.textSecondary}
                     />
                   </View>
                   <View style={{ flex: 0.8 }}>
                     <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
-                      Age
+                      Age *
                     </Text>
                     <TextInput
                       style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
