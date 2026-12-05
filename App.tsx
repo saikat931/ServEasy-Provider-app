@@ -516,10 +516,15 @@ function ProviderAppContent() {
   const [isCapturingSelfie, setIsCapturingSelfie] = useState(false);
   const [selfieModalVisible, setSelfieModalVisible] = useState(false);
 
-  // Unified 5-Step ID Verification Wizard States (Single Atomic Server Submit)
-  const [wizStep, setWizStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  // Unified 6-Step ID Verification Wizard States (Single Atomic Server Submit)
+  const [wizStep, setWizStep] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [wizForceEdit, setWizForceEdit] = useState(false);
   const [wizInitializedForId, setWizInitializedForId] = useState<number | null>(null);
+  const [wizFullName, setWizFullName] = useState('');
+  const [wizGender, setWizGender] = useState('');
+  const [wizDob, setWizDob] = useState('');
+  const [wizAge, setWizAge] = useState('');
+  const [wizWhatsapp, setWizWhatsapp] = useState('');
   const [wizPhone, setWizPhone] = useState('');
   const [wizAltPhone, setWizAltPhone] = useState('');
   const [wizEmail, setWizEmail] = useState('');
@@ -627,6 +632,15 @@ function ProviderAppContent() {
     if (!profileData || !activeProviderId) return;
     if (wizInitializedForId === activeProviderId) return;
     setWizInitializedForId(activeProviderId);
+    setWizFullName(
+      profileData.full_name ||
+        [providerUser?.first_name, providerUser?.last_name].filter(Boolean).join(' ').trim() ||
+        ''
+    );
+    setWizGender(profileData.gender || '');
+    setWizDob(profileData.dob || '');
+    setWizAge(profileData.age ? String(profileData.age) : '');
+    setWizWhatsapp(profileData.whatsapp_number || '');
     setWizPhone(profileData.phone || providerUser?.phone || '');
     setWizAltPhone(profileData.alt_phone_number || '');
     setWizEmail(profileData.email || providerUser?.email || '');
@@ -1699,6 +1713,11 @@ function ProviderAppContent() {
     setWizInitializedForId(null);
     setWizForceEdit(false);
     setWizStep(1);
+    setWizFullName('');
+    setWizGender('');
+    setWizDob('');
+    setWizAge('');
+    setWizWhatsapp('');
     setWizIdNumber('');
     setWizFrontImageUri(null);
     setWizFrontBase64(null);
@@ -2776,8 +2795,19 @@ function ProviderAppContent() {
     }
   };
 
-  const validateWizardStep = (step: 1 | 2 | 3 | 4 | 5): boolean => {
+  const validateWizardStep = (step: 1 | 2 | 3 | 4 | 5 | 6): boolean => {
     if (step === 1) {
+      if (wizFullName.trim().length < 2) {
+        Alert.alert('Full Name Required', 'Please enter your full name.');
+        return false;
+      }
+      if (!wizGender.trim()) {
+        Alert.alert('Gender Required', 'Please select your gender.');
+        return false;
+      }
+      return true;
+    }
+    if (step === 2) {
       const digits = wizPhone.replace(/[^0-9]/g, '');
       if (digits.length < 10) {
         Alert.alert('Invalid Phone', 'Please enter a valid 10-digit primary phone number.');
@@ -2785,7 +2815,7 @@ function ProviderAppContent() {
       }
       return true;
     }
-    if (step === 2) {
+    if (step === 3) {
       const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wizEmail.trim());
       if (!emailOk) {
         Alert.alert('Invalid Email', 'Please enter a valid email address.');
@@ -2793,14 +2823,14 @@ function ProviderAppContent() {
       }
       return true;
     }
-    if (step === 3) {
+    if (step === 4) {
       if (wizAddress.trim().length < 5) {
         Alert.alert('Address Required', 'Please enter your complete workshop or residential address.');
         return false;
       }
       return true;
     }
-    if (step === 4) {
+    if (step === 5) {
       if (wizIdNumber.trim().length < 4) {
         Alert.alert('ID Number Required', 'Please enter a valid Government ID / Document number.');
         return false;
@@ -2820,8 +2850,8 @@ function ProviderAppContent() {
 
   const handleWizardNext = () => {
     if (!validateWizardStep(wizStep)) return;
-    if (wizStep < 5) {
-      setWizStep((prev) => (prev < 5 ? ((prev + 1) as 1 | 2 | 3 | 4 | 5) : 5));
+    if (wizStep < 6) {
+      setWizStep((prev) => (prev < 6 ? ((prev + 1) as 1 | 2 | 3 | 4 | 5 | 6) : 6));
     }
   };
 
@@ -2830,7 +2860,7 @@ function ProviderAppContent() {
       Alert.alert('Sign In Required', 'Please sign in to submit verification.');
       return;
     }
-    for (const s of [1, 2, 3, 4, 5] as const) {
+    for (const s of [1, 2, 3, 4, 5, 6] as const) {
       if (!validateWizardStep(s)) {
         setWizStep(s);
         return;
@@ -2841,6 +2871,11 @@ function ProviderAppContent() {
     setIsSubmittingFullVerification(true);
     try {
       const res = await submitFullProviderVerificationApi(activeProviderId, {
+        full_name: wizFullName.trim(),
+        gender: wizGender.trim(),
+        dob: wizDob.trim() || undefined,
+        age: wizAge.trim() || undefined,
+        whatsapp_number: wizWhatsapp.trim() || undefined,
         phone: wizPhone.trim(),
         alt_phone_number: wizAltPhone.trim() || undefined,
         email: wizEmail.trim(),
@@ -2861,6 +2896,11 @@ function ProviderAppContent() {
       });
 
       if (res.success) {
+        setFormFullName(wizFullName.trim());
+        setFormGender(wizGender.trim());
+        setFormDob(wizDob.trim());
+        setFormAge(wizAge.trim());
+        setFormWhatsapp(wizWhatsapp.trim());
         setFormPhone(wizPhone.trim());
         setFormAltPhone(wizAltPhone.trim());
         setFormEmail(wizEmail.trim());
@@ -2886,6 +2926,11 @@ function ProviderAppContent() {
           prev
             ? {
                 ...prev,
+                full_name: wizFullName.trim(),
+                gender: wizGender.trim(),
+                dob: wizDob.trim(),
+                age: wizAge.trim() ? Number(wizAge.trim()) : prev.age,
+                whatsapp_number: wizWhatsapp.trim(),
                 phone: wizPhone.trim(),
                 alt_phone_number: wizAltPhone.trim(),
                 email: wizEmail.trim(),
@@ -2904,7 +2949,7 @@ function ProviderAppContent() {
         loadLiveData(false);
         Alert.alert(
           'Verification Submitted! ✅',
-          'All 5 verification steps were saved together in one request and sent for Admin approval.'
+          'All 6 verification steps were saved together in one request and sent for Admin approval.'
         );
       } else {
         Alert.alert('Submission Failed', res.message || 'Could not submit verification details.');
@@ -6746,12 +6791,13 @@ function ProviderAppContent() {
         (verStatus === 'under_review' && hasSubmittedDocs) ||
         (verStatus === 'pending' && hasSubmittedDocs));
 
-    const wizardSteps: Array<{ num: 1 | 2 | 3 | 4 | 5; label: string; icon: string }> = [
-      { num: 1, label: 'Phone', icon: 'phone' },
-      { num: 2, label: 'Email', icon: 'email' },
-      { num: 3, label: 'Address', icon: 'map-marker' },
-      { num: 4, label: 'ID Proof', icon: 'card-account-details' },
-      { num: 5, label: 'Selfie & Submit', icon: 'camera-account' },
+    const wizardSteps: Array<{ num: 1 | 2 | 3 | 4 | 5 | 6; label: string; icon: string }> = [
+      { num: 1, label: 'Personal', icon: 'account-outline' },
+      { num: 2, label: 'Phone', icon: 'phone' },
+      { num: 3, label: 'Email', icon: 'email' },
+      { num: 4, label: 'Address', icon: 'map-marker' },
+      { num: 5, label: 'ID Proof', icon: 'card-account-details' },
+      { num: 6, label: 'Selfie & Submit', icon: 'camera-account' },
     ];
 
     const idTypeLabelMap: Record<string, string> = {
@@ -6772,7 +6818,7 @@ function ProviderAppContent() {
     return (
       <View style={styles.fullWidthSection}>
         <Text style={[styles.sectionSubtitle, isMobile && styles.sectionSubtitleMobile, { color: activeTheme.textSecondary, marginBottom: 14 }]}>
-          Complete all 5 verification steps below and submit everything in a single request for Admin approval.
+          Complete all 6 verification steps below and submit everything in a single request for Admin approval.
         </Text>
 
         {/* Top Verification Status Card */}
@@ -6940,14 +6986,105 @@ function ProviderAppContent() {
               })}
             </ScrollView>
 
-            {/* STEP 1: PHONE */}
+            {/* STEP 1: PERSONAL INFORMATION */}
             {wizStep === 1 && (
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
-                  Step 1 of 5 · Phone Number
+                  Step 1 of 6 · Personal Information
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
-                  Confirm your primary mobile number and optional alternate contact. Saved locally until Step 5 submit.
+                  Provide your legal personal details matching your Government ID. Saved locally until Step 6 submit.
+                </Text>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Full Name *
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 12 }]}
+                  value={wizFullName}
+                  onChangeText={setWizFullName}
+                  placeholder="Enter your full name"
+                  placeholderTextColor={activeTheme.textSecondary}
+                />
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  Gender *
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                  {['Male', 'Female', 'Other'].map((g) => (
+                    <TouchableOpacity
+                      key={g}
+                      onPress={() => setWizGender(g)}
+                      style={[
+                        styles.genderPillBtn,
+                        {
+                          backgroundColor: wizGender === g ? '#05c279' : activeTheme.tableHeaderBg,
+                          borderColor: wizGender === g ? '#05c279' : activeTheme.cardBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.genderPillBtnText,
+                          { color: wizGender === g ? '#FFFFFF' : activeTheme.textPrimary },
+                        ]}
+                      >
+                        {g}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+                  <View style={{ flex: 1.4 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                      Date of Birth (Optional)
+                    </Text>
+                    <TextInput
+                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                      value={wizDob}
+                      onChangeText={setWizDob}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={activeTheme.textSecondary}
+                    />
+                  </View>
+                  <View style={{ flex: 0.8 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                      Age
+                    </Text>
+                    <TextInput
+                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
+                      value={wizAge}
+                      onChangeText={setWizAge}
+                      keyboardType="numeric"
+                      placeholder="Age"
+                      placeholderTextColor={activeTheme.textSecondary}
+                    />
+                  </View>
+                </View>
+
+                <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
+                  WhatsApp Number (Optional)
+                </Text>
+                <TextInput
+                  style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
+                  value={wizWhatsapp}
+                  onChangeText={setWizWhatsapp}
+                  placeholder="Enter WhatsApp number"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  keyboardType="phone-pad"
+                />
+              </View>
+            )}
+
+            {/* STEP 2: PHONE */}
+            {wizStep === 2 && (
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
+                  Step 2 of 6 · Phone Number
+                </Text>
+                <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
+                  Confirm your primary mobile number and optional alternate contact. Saved locally until Step 6 submit.
                 </Text>
 
                 <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
@@ -6976,11 +7113,11 @@ function ProviderAppContent() {
               </View>
             )}
 
-            {/* STEP 2: EMAIL */}
-            {wizStep === 2 && (
+            {/* STEP 3: EMAIL */}
+            {wizStep === 3 && (
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
-                  Step 2 of 5 · Email Address
+                  Step 3 of 6 · Email Address
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
                   Your verified email for booking statements, payout invoices, and admin updates.
@@ -7001,14 +7138,14 @@ function ProviderAppContent() {
               </View>
             )}
 
-            {/* STEP 3: ADDRESS */}
-            {wizStep === 3 && (
+            {/* STEP 4: ADDRESS */}
+            {wizStep === 4 && (
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
-                  Step 3 of 5 · Address & Location
+                  Step 4 of 6 · Address & Location
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
-                  Enter your workshop or base address, or tap GPS Auto-Detect (held locally until Step 5 submit).
+                  Enter your workshop or base address, or tap GPS Auto-Detect (held locally until Step 6 submit).
                 </Text>
 
                 <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
@@ -7086,14 +7223,14 @@ function ProviderAppContent() {
               </View>
             )}
 
-            {/* STEP 4: GOVERNMENT ID PROOF */}
-            {wizStep === 4 && (
+            {/* STEP 5: GOVERNMENT ID PROOF */}
+            {wizStep === 5 && (
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
-                  Step 4 of 5 · Government ID Proof
+                  Step 5 of 6 · Government ID Proof
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
-                  Select ID type, enter number, and attach photos. Photos upload together with all data on Step 5.
+                  Select ID type, enter number, and attach photos. Photos upload together with all data on Step 6.
                 </Text>
 
                 <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 8 }}>
@@ -7248,14 +7385,14 @@ function ProviderAppContent() {
               </View>
             )}
 
-            {/* STEP 5: LIVE CAMERA SELFIE + FINAL REVIEW & 1-REQUEST SUBMIT */}
-            {wizStep === 5 && (
+            {/* STEP 6: LIVE CAMERA SELFIE + FINAL REVIEW & 1-REQUEST SUBMIT */}
+            {wizStep === 6 && (
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary, marginBottom: 4 }}>
-                  Step 5 of 5 · Live Selfie & Final Submit
+                  Step 6 of 6 · Live Selfie & Final Submit
                 </Text>
                 <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 14 }}>
-                  Capture your live front-camera selfie, review all 5 steps below, and submit everything in one server request.
+                  Capture your live front-camera selfie, review all 6 steps below, and submit everything in one server request.
                 </Text>
 
                 {/* Live Selfie Capture Box */}
@@ -7303,10 +7440,11 @@ function ProviderAppContent() {
                     Review Summary (Single Atomic Submit)
                   </Text>
                   {[
-                    { stepNum: 1 as const, title: 'Phone', val: wizPhone },
-                    { stepNum: 2 as const, title: 'Email', val: wizEmail },
-                    { stepNum: 3 as const, title: 'Address', val: `${wizAddress}${wizPincode ? ` (${wizPincode})` : ''}` },
-                    { stepNum: 4 as const, title: 'ID Proof', val: `${idTypeLabelMap[wizIdType] || wizIdType} · ${wizIdNumber}` },
+                    { stepNum: 1 as const, title: 'Personal Info', val: `${wizFullName}${wizGender ? ` · ${wizGender}` : ''}${wizDob ? ` · ${wizDob}` : ''}` },
+                    { stepNum: 2 as const, title: 'Phone', val: wizPhone },
+                    { stepNum: 3 as const, title: 'Email', val: wizEmail },
+                    { stepNum: 4 as const, title: 'Address', val: `${wizAddress}${wizPincode ? ` (${wizPincode})` : ''}` },
+                    { stepNum: 5 as const, title: 'ID Proof', val: `${idTypeLabelMap[wizIdType] || wizIdType} · ${wizIdNumber}` },
                   ].map((row) => (
                     <View
                       key={row.stepNum}
@@ -7326,7 +7464,7 @@ function ProviderAppContent() {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
                     <MaterialCommunityIcons name="cloud-upload-outline" size={15} color="#05c279" />
                     <Text style={{ fontSize: 11, fontWeight: '600', color: '#05c279', flex: 1 }}>
-                      All 5 steps upload & save to the database in ONE server request.
+                      All 6 steps upload & save to the database in ONE server request.
                     </Text>
                   </View>
                 </View>
@@ -7337,7 +7475,7 @@ function ProviderAppContent() {
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
               {wizStep > 1 && (
                 <TouchableOpacity
-                  onPress={() => setWizStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4 | 5) : 1))}
+                  onPress={() => setWizStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4 | 5 | 6) : 1))}
                   disabled={isSubmittingFullVerification}
                   style={{
                     flex: 1,
@@ -7354,7 +7492,7 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               )}
 
-              {wizStep < 5 ? (
+              {wizStep < 6 ? (
                 <TouchableOpacity
                   onPress={handleWizardNext}
                   style={{

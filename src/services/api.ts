@@ -1250,6 +1250,11 @@ export async function submitProviderLiveSelfieApi(
 export async function submitFullProviderVerificationApi(
   providerId: number,
   data: {
+    full_name?: string;
+    gender?: string;
+    dob?: string;
+    age?: string | number;
+    whatsapp_number?: string;
     phone: string;
     alt_phone_number?: string;
     email: string;
@@ -1333,6 +1338,11 @@ export async function submitFullProviderVerificationApi(
     const payload: Record<string, any> = {
       action: 'submit_full_verification',
       provider_id: providerId,
+      full_name: data.full_name?.trim() || '',
+      gender: data.gender?.trim() || '',
+      dob: data.dob?.trim() || '',
+      age: data.age !== undefined && String(data.age).trim() !== '' ? String(data.age).trim() : '',
+      whatsapp_number: data.whatsapp_number?.trim() || '',
       phone: data.phone.trim(),
       alt_phone_number: data.alt_phone_number?.trim() || '',
       email: data.email.trim(),
