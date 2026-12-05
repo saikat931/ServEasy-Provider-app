@@ -544,6 +544,10 @@ function ProviderAppContent() {
   const [wizSelfieBase64, setWizSelfieBase64] = useState<string | null>(null);
   const [isDetectingWizLoc, setIsDetectingWizLoc] = useState(false);
   const [isSubmittingFullVerification, setIsSubmittingFullVerification] = useState(false);
+  const [dobCalendarTarget, setDobCalendarTarget] = useState<'wiz' | 'profile' | null>(null);
+  const [dobCalYear, setDobCalYear] = useState(1995);
+  const [dobCalMonth, setDobCalMonth] = useState(0);
+  const [dobYearPickerOpen, setDobYearPickerOpen] = useState(false);
 
   // Map Pinning & Location States (Toggleable inline map)
   const [showProfileMap, setShowProfileMap] = useState(false);
@@ -2793,6 +2797,35 @@ function ProviderAppContent() {
     } catch (err: any) {
       Alert.alert('Camera Error', err?.message || 'Could not capture live selfie.');
     }
+  };
+
+  const computeAgeFromDob = (dobStr: string): string => {
+    const m = dobStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const y = Number(m[1]);
+    const mo = Number(m[2]) - 1;
+    const d = Number(m[3]);
+    const birth = new Date(y, mo, d);
+    const now = new Date();
+    if (isNaN(birth.getTime()) || birth > now) return '';
+    let calcAge = now.getFullYear() - birth.getFullYear();
+    const md = now.getMonth() - birth.getMonth();
+    if (md < 0 || (md === 0 && now.getDate() < birth.getDate())) calcAge--;
+    return calcAge > 0 && calcAge < 120 ? String(calcAge) : '';
+  };
+
+  const openDobCalendar = (target: 'wiz' | 'profile') => {
+    const existing = (target === 'wiz' ? wizDob : formDob).trim();
+    const m = existing.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) {
+      setDobCalYear(Number(m[1]));
+      setDobCalMonth(Math.max(0, Math.min(11, Number(m[2]) - 1)));
+    } else {
+      setDobCalYear(1995);
+      setDobCalMonth(0);
+    }
+    setDobYearPickerOpen(false);
+    setDobCalendarTarget(target);
   };
 
   const validateWizardStep = (step: 1 | 2 | 3 | 4 | 5 | 6): boolean => {
@@ -5129,21 +5162,34 @@ function ProviderAppContent() {
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={[styles.webFormRow, { flex: 1.4 }]}>
                   <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Date of Birth:</Text>
-                  <TextInput
-                    style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
-                    value={formDob}
-                    onChangeText={setFormDob}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={activeTheme.textSecondary}
-                  />
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => openDobCalendar('profile')}
+                    style={[
+                      styles.webFormInput,
+                      {
+                        borderColor: activeTheme.cardBorder,
+                        backgroundColor: activeTheme.tableHeaderBg,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      },
+                    ]}
+                  >
+                    <Text style={{ color: formDob ? activeTheme.textPrimary : activeTheme.textSecondary, fontSize: 13 }}>
+                      {formDob || 'Select Date of Birth'}
+                    </Text>
+                    <MaterialCommunityIcons name="calendar-month-outline" size={18} color="#0084FF" />
+                  </TouchableOpacity>
                 </View>
                 <View style={[styles.webFormRow, { flex: 0.8 }]}>
                   <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Age:</Text>
                   <TextInput
                     style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
                     value={formAge}
-                    onChangeText={setFormAge}
-                    keyboardType="numeric"
+                    onChangeText={(txt) => setFormAge(txt.replace(/[^0-9]/g, ''))}
+                    keyboardType="number-pad"
+                    maxLength={3}
                     placeholder="Age"
                     placeholderTextColor={activeTheme.textSecondary}
                   />
@@ -7014,6 +7060,9 @@ function ProviderAppContent() {
                   onChangeText={setWizFullName}
                   placeholder="Enter your full name"
                   placeholderTextColor={activeTheme.textSecondary}
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  textContentType="name"
                 />
 
                 <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
@@ -7049,29 +7098,25 @@ function ProviderAppContent() {
                     <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
                       Date of Birth *
                     </Text>
-                    <TextInput
-                      style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
-                      value={wizDob}
-                      onChangeText={(txt) => {
-                        setWizDob(txt);
-                        const m = txt.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-                        if (m) {
-                          const y = Number(m[1]);
-                          const mo = Number(m[2]) - 1;
-                          const d = Number(m[3]);
-                          const birth = new Date(y, mo, d);
-                          const now = new Date();
-                          if (!isNaN(birth.getTime()) && birth <= now) {
-                            let calcAge = now.getFullYear() - birth.getFullYear();
-                            const md = now.getMonth() - birth.getMonth();
-                            if (md < 0 || (md === 0 && now.getDate() < birth.getDate())) calcAge--;
-                            if (calcAge > 0 && calcAge < 120) setWizAge(String(calcAge));
-                          }
-                        }
-                      }}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={activeTheme.textSecondary}
-                    />
+                    <TouchableOpacity
+                      activeOpacity={0.75}
+                      onPress={() => openDobCalendar('wiz')}
+                      style={[
+                        styles.webFormInput,
+                        {
+                          borderColor: activeTheme.cardBorder,
+                          backgroundColor: activeTheme.tableHeaderBg,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: wizDob ? activeTheme.textPrimary : activeTheme.textSecondary, fontSize: 13 }}>
+                        {wizDob || 'Select Date of Birth'}
+                      </Text>
+                      <MaterialCommunityIcons name="calendar-month-outline" size={18} color="#0084FF" />
+                    </TouchableOpacity>
                   </View>
                   <View style={{ flex: 0.8 }}>
                     <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
@@ -7080,8 +7125,9 @@ function ProviderAppContent() {
                     <TextInput
                       style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
                       value={wizAge}
-                      onChangeText={setWizAge}
-                      keyboardType="numeric"
+                      onChangeText={(txt) => setWizAge(txt.replace(/[^0-9]/g, ''))}
+                      keyboardType="number-pad"
+                      maxLength={3}
                       placeholder="Age"
                       placeholderTextColor={activeTheme.textSecondary}
                     />
@@ -7094,10 +7140,13 @@ function ProviderAppContent() {
                 <TextInput
                   style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
                   value={wizWhatsapp}
-                  onChangeText={setWizWhatsapp}
+                  onChangeText={(txt) => setWizWhatsapp(txt.replace(/[^0-9+]/g, ''))}
                   placeholder="Enter WhatsApp number"
                   placeholderTextColor={activeTheme.textSecondary}
                   keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  maxLength={15}
                 />
               </View>
             )}
@@ -7118,10 +7167,13 @@ function ProviderAppContent() {
                 <TextInput
                   style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 12 }]}
                   value={wizPhone}
-                  onChangeText={setWizPhone}
+                  onChangeText={(txt) => setWizPhone(txt.replace(/[^0-9+]/g, ''))}
                   placeholder="Enter 10-digit mobile number"
                   placeholderTextColor={activeTheme.textSecondary}
                   keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  maxLength={15}
                 />
 
                 <Text style={{ fontSize: 13, fontWeight: '700', color: activeTheme.textPrimary, marginBottom: 6 }}>
@@ -7130,10 +7182,13 @@ function ProviderAppContent() {
                 <TextInput
                   style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
                   value={wizAltPhone}
-                  onChangeText={setWizAltPhone}
+                  onChangeText={(txt) => setWizAltPhone(txt.replace(/[^0-9+]/g, ''))}
                   placeholder="Enter backup contact number"
                   placeholderTextColor={activeTheme.textSecondary}
                   keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  maxLength={15}
                 />
               </View>
             )}
@@ -7154,11 +7209,14 @@ function ProviderAppContent() {
                 <TextInput
                   style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 8 }]}
                   value={wizEmail}
-                  onChangeText={setWizEmail}
+                  onChangeText={(txt) => setWizEmail(txt.trim())}
                   placeholder="you@example.com"
                   placeholderTextColor={activeTheme.textSecondary}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  textContentType="emailAddress"
                 />
               </View>
             )}
@@ -7212,10 +7270,13 @@ function ProviderAppContent() {
                     <TextInput
                       style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
                       value={wizPincode}
-                      onChangeText={setWizPincode}
+                      onChangeText={(txt) => setWizPincode(txt.replace(/[^0-9]/g, ''))}
                       placeholder="700052"
                       placeholderTextColor={activeTheme.textSecondary}
                       keyboardType="number-pad"
+                      maxLength={6}
+                      autoComplete="postal-code"
+                      textContentType="postalCode"
                     />
                   </View>
                 </View>
@@ -7276,7 +7337,14 @@ function ProviderAppContent() {
                       <TouchableOpacity
                         key={t.id}
                         activeOpacity={0.75}
-                        onPress={() => setWizIdType(t.id)}
+                        onPress={() => {
+                          setWizIdType(t.id);
+                          if (t.id === 'aadhaar') {
+                            setWizIdNumber((prev) => prev.replace(/[^0-9]/g, '').slice(0, 12));
+                          } else if (t.id === 'pan') {
+                            setWizIdNumber((prev) => prev.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+                          }
+                        }}
                         style={{
                           paddingHorizontal: 12,
                           paddingVertical: 7,
@@ -7300,10 +7368,27 @@ function ProviderAppContent() {
                 <TextInput
                   style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg, marginBottom: 12 }]}
                   value={wizIdNumber}
-                  onChangeText={setWizIdNumber}
-                  placeholder="Enter ID card number"
+                  onChangeText={(txt) => {
+                    if (wizIdType === 'aadhaar') {
+                      setWizIdNumber(txt.replace(/[^0-9]/g, ''));
+                    } else if (wizIdType === 'pan') {
+                      setWizIdNumber(txt.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+                    } else {
+                      setWizIdNumber(txt.toUpperCase().replace(/[^A-Z0-9-]/g, ''));
+                    }
+                  }}
+                  placeholder={
+                    wizIdType === 'aadhaar'
+                      ? 'Enter 12-digit Aadhaar number'
+                      : wizIdType === 'pan'
+                        ? 'Enter 10-character PAN (e.g. ABCDE1234F)'
+                        : 'Enter document number'
+                  }
                   placeholderTextColor={activeTheme.textSecondary}
-                  autoCapitalize="characters"
+                  keyboardType={wizIdType === 'aadhaar' ? 'number-pad' : 'default'}
+                  autoCapitalize={wizIdType === 'aadhaar' ? 'none' : 'characters'}
+                  autoCorrect={false}
+                  maxLength={wizIdType === 'aadhaar' ? 12 : wizIdType === 'pan' ? 10 : 20}
                 />
 
                 {/* Front Photo */}
@@ -11745,6 +11830,184 @@ function ProviderAppContent() {
               >
                 <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>Close</Text>
               </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+
+        {/* ─── Calendar Date of Birth Picker Modal ─────────────────────────── */}
+        <Modal
+          animationType="fade"
+          transparent={true}
+          statusBarTranslucent={true}
+          visible={dobCalendarTarget !== null}
+          onRequestClose={() => setDobCalendarTarget(null)}
+        >
+          <View style={styles.bottomSheetRoot}>
+            <TouchableOpacity
+              style={styles.bottomSheetBackdrop}
+              activeOpacity={1}
+              onPress={() => setDobCalendarTarget(null)}
+            />
+            <View
+              style={[
+                styles.bottomSheetCard,
+                {
+                  backgroundColor: theme === 'dark' ? '#11141C' : '#FFFFFF',
+                  borderColor: theme === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.08)',
+                  paddingBottom: Math.max(insets.bottom, 16) + 16,
+                  width: '100%',
+                },
+              ]}
+            >
+              <View style={[styles.bottomSheetHandle, { backgroundColor: theme === 'dark' ? 'rgba(255, 255, 255, 0.25)' : 'rgba(15, 23, 42, 0.2)' }]} />
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <MaterialCommunityIcons name="calendar-month-outline" size={20} color="#0084FF" />
+                  <Text style={{ fontSize: 16, fontWeight: '800', color: activeTheme.textPrimary }}>
+                    Select Date of Birth
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setDobCalendarTarget(null)}>
+                  <MaterialCommunityIcons name="close" size={22} color={activeTheme.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              {/* Month / Year Bar */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <TouchableOpacity
+                  onPress={() => {
+                    if (dobCalMonth === 0) {
+                      setDobCalMonth(11);
+                      setDobCalYear((y) => Math.max(1940, y - 1));
+                    } else {
+                      setDobCalMonth((m) => m - 1);
+                    }
+                  }}
+                  style={{ padding: 8, borderRadius: 10, backgroundColor: activeTheme.tableHeaderBg }}
+                >
+                  <MaterialCommunityIcons name="chevron-left" size={20} color={activeTheme.textPrimary} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setDobYearPickerOpen((prev) => !prev)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: activeTheme.tableHeaderBg, borderWidth: 1, borderColor: activeTheme.cardBorder }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: activeTheme.textPrimary }}>
+                    {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dobCalMonth]} {dobCalYear}
+                  </Text>
+                  <MaterialCommunityIcons name={dobYearPickerOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#0084FF" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    const maxYear = new Date().getFullYear();
+                    if (dobCalMonth === 11) {
+                      setDobCalMonth(0);
+                      setDobCalYear((y) => Math.min(maxYear, y + 1));
+                    } else {
+                      setDobCalMonth((m) => m + 1);
+                    }
+                  }}
+                  style={{ padding: 8, borderRadius: 10, backgroundColor: activeTheme.tableHeaderBg }}
+                >
+                  <MaterialCommunityIcons name="chevron-right" size={20} color={activeTheme.textPrimary} />
+                </TouchableOpacity>
+              </View>
+
+              {dobYearPickerOpen ? (
+                <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 }}>
+                  {Array.from({ length: new Date().getFullYear() - 1939 }, (_, i) => new Date().getFullYear() - i).map((yr) => {
+                    const isSel = yr === dobCalYear;
+                    return (
+                      <TouchableOpacity
+                        key={yr}
+                        onPress={() => {
+                          setDobCalYear(yr);
+                          setDobYearPickerOpen(false);
+                        }}
+                        style={{
+                          width: '22%',
+                          paddingVertical: 9,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          backgroundColor: isSel ? '#05c279' : activeTheme.tableHeaderBg,
+                          borderWidth: 1,
+                          borderColor: isSel ? '#05c279' : activeTheme.cardBorder,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: isSel ? '#FFFFFF' : activeTheme.textPrimary }}>{yr}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              ) : (
+                <View>
+                  <View style={{ flexDirection: 'row', marginBottom: 6 }}>
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                      <Text key={d} style={{ flex: 1, textAlign: 'center', fontSize: 11, fontWeight: '700', color: activeTheme.textSecondary }}>
+                        {d}
+                      </Text>
+                    ))}
+                  </View>
+                  {(() => {
+                    const firstDay = new Date(dobCalYear, dobCalMonth, 1).getDay();
+                    const daysInMonth = new Date(dobCalYear, dobCalMonth + 1, 0).getDate();
+                    const cells: Array<number | null> = [
+                      ...Array.from({ length: firstDay }, () => null),
+                      ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+                    ];
+                    while (cells.length % 7 !== 0) cells.push(null);
+                    const rows: Array<Array<number | null>> = [];
+                    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+                    const activeDobStr = dobCalendarTarget === 'wiz' ? wizDob : formDob;
+                    const today = new Date();
+                    today.setHours(23, 59, 59, 999);
+
+                    return rows.map((row, rIdx) => (
+                      <View key={rIdx} style={{ flexDirection: 'row', marginBottom: 4 }}>
+                        {row.map((day, cIdx) => {
+                          if (!day) return <View key={cIdx} style={{ flex: 1, height: 38 }} />;
+                          const iso = `${dobCalYear}-${String(dobCalMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                          const cellDate = new Date(dobCalYear, dobCalMonth, day);
+                          const isFuture = cellDate > today;
+                          const isSelected = activeDobStr === iso;
+                          return (
+                            <TouchableOpacity
+                              key={cIdx}
+                              disabled={isFuture}
+                              onPress={() => {
+                                const ageVal = computeAgeFromDob(iso);
+                                if (dobCalendarTarget === 'wiz') {
+                                  setWizDob(iso);
+                                  if (ageVal) setWizAge(ageVal);
+                                } else {
+                                  setFormDob(iso);
+                                  if (ageVal) setFormAge(ageVal);
+                                }
+                                setDobCalendarTarget(null);
+                              }}
+                              style={{
+                                flex: 1,
+                                height: 38,
+                                borderRadius: 10,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor: isSelected ? '#05c279' : 'transparent',
+                                opacity: isFuture ? 0.25 : 1,
+                              }}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: isSelected ? '800' : '600', color: isSelected ? '#FFFFFF' : activeTheme.textPrimary }}>
+                                {day}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    ));
+                  })()}
+                </View>
+              )}
             </View>
           </View>
         </Modal>
