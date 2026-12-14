@@ -49,6 +49,7 @@ export interface ProviderBooking {
   startedAt?: string | null;
   completedAt?: string | null;
   createdAt?: string | null;
+  updatedAt?: string | null;
   latitude?: number;
   longitude?: number;
 }
@@ -348,6 +349,7 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             startedAt: item.started_at || null,
             completedAt: item.completed_at || null,
             createdAt: item.created_at || null,
+            updatedAt: item.updated_at || null,
             latitude: item.latitude && Number(item.latitude) !== 0 ? Number(item.latitude) : undefined,
             longitude: item.longitude && Number(item.longitude) !== 0 ? Number(item.longitude) : undefined,
           };

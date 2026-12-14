@@ -278,6 +278,7 @@ function ProviderAppContent() {
 
   // Bookings filter for Bookings Manager tab
   const [bookingFilter, setBookingFilter] = useState<'all' | 'pending' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'>('all');
+  const [closedOrderNowTick, setClosedOrderNowTick] = useState<number>(() => Date.now());
 
   // Live Booking Ringtone & Alert Settings States
   const [ringtoneSettingsModalVisible, setRingtoneSettingsModalVisible] = useState<boolean>(false);
@@ -836,12 +837,22 @@ function ProviderAppContent() {
       const withTz = /([zZ]|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}+05:30`;
       const ts = new Date(withTz).getTime();
       if (Number.isNaN(ts)) return false;
-      const ageMs = Date.now() - ts;
+      const ageMs = closedOrderNowTick - ts;
       return ageMs >= -5 * 60 * 1000 && ageMs <= withinMinutes * 60 * 1000;
     } catch (_) {
       return false;
     }
-  }, []);
+  }, [closedOrderNowTick]);
+
+  // Periodically refresh current time so closed/rejected bookings disappear automatically after 30 minutes
+  useEffect(() => {
+    const hasClosedOrRejected = bookings.some((b) => b.status === 'cancelled' || b.status === 'rejected');
+    if (!hasClosedOrRejected) return;
+    const timer = setInterval(() => {
+      setClosedOrderNowTick(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [bookings]);
 
   const stopIncomingBookingAlert = useCallback(
     (options?: { muteBookingId?: number; clearToast?: boolean; clearNotification?: boolean }) => {
@@ -1814,11 +1825,12 @@ function ProviderAppContent() {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'rejected', activeProviderId, 'Declined by provider');
               if (res.success) {
+                const nowIso = new Date().toISOString();
                 setBookings((prev) =>
-                  prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'rejected' } : b))
+                  prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'rejected', updatedAt: nowIso } : b))
                 );
                 if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
-                  setQuickViewBooking({ ...quickViewBooking, status: 'rejected' });
+                  setQuickViewBooking({ ...quickViewBooking, status: 'rejected', updatedAt: nowIso });
                 }
                 showCustomAlert('Booking Declined', `Booking ${booking.bookingNumber} has been rejected.`);
               } else {
@@ -1856,11 +1868,12 @@ function ProviderAppContent() {
               setActionInProgressId(booking.numericId);
               const res = await updateProviderBookingStatusApi(booking.numericId, 'cancelled', activeProviderId, 'Cancelled by provider');
               if (res.success) {
+                const nowIso = new Date().toISOString();
                 setBookings((prev) =>
-                  prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'cancelled' } : b))
+                  prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'cancelled', updatedAt: nowIso } : b))
                 );
                 if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
-                  setQuickViewBooking({ ...quickViewBooking, status: 'cancelled' });
+                  setQuickViewBooking({ ...quickViewBooking, status: 'cancelled', updatedAt: nowIso });
                 }
                 showCustomAlert('Booking Cancelled', `Booking ${booking.bookingNumber} has been cancelled.`);
               } else {
@@ -4539,6 +4552,12 @@ function ProviderAppContent() {
           return false;
         }
       }
+      if (b.status === 'cancelled' || b.status === 'rejected') {
+        const closedAt = b.updatedAt || b.completedAt || b.createdAt;
+        if (!isBookingRecentlyCreatedIST(closedAt, 30)) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -4631,6 +4650,12 @@ function ProviderAppContent() {
             );
           })}
         </ScrollView>
+
+        {bookingFilter === 'cancelled' && (
+          <Text style={{ fontSize: 11, color: activeTheme.textSecondary, marginBottom: 10 }}>
+            Closed & rejected orders are shown for 30 minutes and then auto-cleared.
+          </Text>
+        )}
 
         <View style={styles.bookingsList}>
           {filteredBookings.length === 0 ? (
