@@ -5112,10 +5112,6 @@ function ProviderAppContent() {
                   </View>
                 </View>
               )}
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
-              </View>
             </View>
           ) : (
             /* Open Form View */
@@ -5343,10 +5339,6 @@ function ProviderAppContent() {
                   {formEmail || 'Not set'}
                 </Text>
               </View>
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
-              </View>
             </View>
           ) : (
             /* Open Form View */
@@ -5498,10 +5490,6 @@ function ProviderAppContent() {
                 <Text style={[styles.prettySummaryVal, { color: activeTheme.textSecondary, fontSize: 11 }]}>
                   📍 {mapLatitude.toFixed(4)}, {mapLongitude.toFixed(4)}
                 </Text>
-              </View>
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
             </View>
           ) : (
@@ -5855,10 +5843,6 @@ function ProviderAppContent() {
                   <Text style={{ fontSize: 12, color: activeTheme.textPrimary, lineHeight: 16 }} numberOfLines={2}>{formAboutMe}</Text>
                 </View>
               ) : null}
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
-              </View>
             </View>
           ) : (
             /* Open Form View */
@@ -6034,10 +6018,6 @@ function ProviderAppContent() {
                   <Text style={[styles.ratesSummaryCardLabel, { color: activeTheme.textSecondary }]}>Expected Salary</Text>
                   <Text style={styles.ratesSummaryCardVal}>₹{formExpectedSalary || '0'}<Text style={{ fontSize: 11, fontWeight: '600', color: activeTheme.textSecondary }}> / mo</Text></Text>
                 </View>
-              </View>
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>Tap the pencil icon to edit</Text>
               </View>
             </View>
           ) : (
@@ -6345,12 +6325,6 @@ function ProviderAppContent() {
                 <Text style={[styles.prettySummaryLabel, { color: activeTheme.textSecondary }]}>Working Hours</Text>
                 <Text style={[styles.prettySummaryVal, { color: activeTheme.textPrimary }]}>
                   {formWorkingHours || 'Not set'}
-                </Text>
-              </View>
-              <View style={styles.prettySummaryHint}>
-                <MaterialCommunityIcons name="pencil-outline" size={13} color="#05c279" />
-                <Text style={[styles.prettySummaryHintText, { color: '#05c279' }]}>
-                  {hasCompany ? 'Tap the pencil icon to edit' : 'Tap the pencil icon to register as a Shop'}
                 </Text>
               </View>
             </View>
