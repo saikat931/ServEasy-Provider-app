@@ -9853,6 +9853,14 @@ function ProviderAppContent() {
                           </Text>
                         </View>
                       )}
+                      {quickViewBooking.issueCategory && (
+                        <View style={styles.infoRow}>
+                          <MaterialCommunityIcons name={quickViewBooking.isBreakdown ? 'alert-circle' : 'car-wrench'} size={16} color={quickViewBooking.isBreakdown ? '#FF453A' : '#FF9F0A'} />
+                          <Text style={[styles.infoRowText, { color: quickViewBooking.isBreakdown ? '#FF453A' : '#FF9F0A', fontWeight: '700' }]}>
+                            Issue: {quickViewBooking.issueCategory}{quickViewBooking.isBreakdown ? ' (Breakdown / Stranded)' : ''}
+                          </Text>
+                        </View>
+                      )}
                       {quickViewBooking.notes && (
                         <View style={[styles.infoRow, { alignItems: 'flex-start' }]}>
                           <MaterialCommunityIcons name="note-text-outline" size={16} color={activeTheme.textSecondary} style={{ marginTop: 2 }} />

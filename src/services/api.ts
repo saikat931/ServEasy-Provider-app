@@ -44,6 +44,10 @@ export interface ProviderBooking {
   vehicleModel?: string;
   vehicleRegNo?: string;
   vehicleColor?: string;
+  subcategoryId?: number;
+  serviceType?: string;
+  issueCategory?: string;
+  isBreakdown?: boolean;
   extras?: any[];
   notes?: string;
   startedAt?: string | null;
@@ -344,6 +348,10 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             vehicleModel: item.vehicle_model || undefined,
             vehicleRegNo: item.vehicle_reg_no || undefined,
             vehicleColor: item.vehicle_color || undefined,
+            subcategoryId: item.subcategory_id ? Number(item.subcategory_id) : undefined,
+            serviceType: item.service_type || undefined,
+            issueCategory: item.issue_category || undefined,
+            isBreakdown: Boolean(Number(item.is_breakdown || 0)),
             extras: parsedExtras,
             notes: item.notes || undefined,
             startedAt: item.started_at || null,
