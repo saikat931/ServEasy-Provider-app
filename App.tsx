@@ -164,12 +164,16 @@ const resolveServiceModeForCategory = (
     return 'offline';
   }
   if (isPartsServiceSelection(name, subName, subId)) {
-    return mode === 'service_center' ? 'service_center' : 'doorstep';
+    if (mode === 'doorstep' || mode === 'service_center' || mode === 'both') {
+      return mode;
+    }
+    return 'both';
   }
   return mode === 'online' ? 'online' : 'offline';
 };
 
 const formatServiceModeLabel = (mode?: ServiceModeValue): string => {
+  if (mode === 'both') return 'Both (Doorstep & At Shop)';
   if (mode === 'doorstep') return 'Doorstep Replacement';
   if (mode === 'service_center') return 'At Shop / Workshop';
   if (mode === 'online') return 'Online';
@@ -3751,7 +3755,7 @@ function ProviderAppContent() {
             </Text>
           ) : isPartsMode ? (
             <Text style={{ fontSize: 10, color: '#30D158', fontWeight: '600', marginBottom: 4 }}>
-              Doorstep Replacement or At Shop
+              Doorstep, At Shop, or Both
             </Text>
           ) : null}
         </View>
@@ -3777,14 +3781,16 @@ function ProviderAppContent() {
               name={
                 draft.serviceMode === 'online'
                   ? 'wifi'
-                  : draft.serviceMode === 'doorstep'
-                    ? 'home-map-marker'
-                    : draft.serviceMode === 'service_center'
-                      ? 'garage-open'
-                      : 'map-marker-radius-outline'
+                  : draft.serviceMode === 'both'
+                    ? 'map-marker-check-outline'
+                    : draft.serviceMode === 'doorstep'
+                      ? 'home-map-marker'
+                      : draft.serviceMode === 'service_center'
+                        ? 'garage-open'
+                        : 'map-marker-radius-outline'
               }
               size={16}
-              color={draft.serviceMode === 'doorstep' ? '#30D158' : '#0084FF'}
+              color={draft.serviceMode === 'doorstep' || draft.serviceMode === 'both' ? '#30D158' : '#0084FF'}
             />
             <Text style={{ fontSize: 13, fontWeight: '600', color: activeTheme.textPrimary }}>
               {formatServiceModeLabel(draft.serviceMode)}
@@ -3807,25 +3813,29 @@ function ProviderAppContent() {
               overflow: 'hidden',
             }}
           >
-            {(isPartsMode ? (['doorstep', 'service_center'] as const) : (['offline', 'online'] as const)).map((optMode, idx) => {
+            {(isPartsMode ? (['both', 'doorstep', 'service_center'] as const) : (['offline', 'online'] as const)).map((optMode, idx, arr) => {
               const disabled = optMode === 'online' && washLocked;
               const isSelected = draft.serviceMode === optMode;
               const optIcon =
                 optMode === 'online'
                   ? 'wifi'
-                  : optMode === 'doorstep'
-                    ? 'home-map-marker'
-                    : optMode === 'service_center'
-                      ? 'garage-open'
-                      : 'map-marker-radius-outline';
+                  : optMode === 'both'
+                    ? 'map-marker-check-outline'
+                    : optMode === 'doorstep'
+                      ? 'home-map-marker'
+                      : optMode === 'service_center'
+                        ? 'garage-open'
+                        : 'map-marker-radius-outline';
               const optLabel =
-                optMode === 'doorstep'
-                  ? 'Doorstep Replacement'
-                  : optMode === 'service_center'
-                    ? 'At Shop / Workshop'
-                    : optMode === 'online'
-                      ? 'Online (Remote / Virtual)'
-                      : 'Offline (Doorstep / Shop Visit)';
+                optMode === 'both'
+                  ? 'Both (Doorstep & At Shop / Workshop)'
+                  : optMode === 'doorstep'
+                    ? 'Doorstep Replacement'
+                    : optMode === 'service_center'
+                      ? 'At Shop / Workshop'
+                      : optMode === 'online'
+                        ? 'Online (Remote / Virtual)'
+                        : 'Offline (Doorstep / Shop Visit)';
               return (
                 <TouchableOpacity
                   key={optMode}
@@ -3840,7 +3850,7 @@ function ProviderAppContent() {
                     justifyContent: 'space-between',
                     paddingHorizontal: 12,
                     paddingVertical: 10,
-                    borderBottomWidth: idx === 0 ? 1 : 0,
+                    borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
                     borderBottomColor: activeTheme.cardBorder,
                     backgroundColor: isSelected ? 'rgba(0, 132, 255, 0.14)' : 'transparent',
                     opacity: disabled ? 0.45 : 1,
@@ -3850,13 +3860,13 @@ function ProviderAppContent() {
                     <MaterialCommunityIcons
                       name={optIcon}
                       size={16}
-                      color={isSelected ? (optMode === 'doorstep' ? '#30D158' : '#0084FF') : activeTheme.textSecondary}
+                      color={isSelected ? (optMode === 'doorstep' || optMode === 'both' ? '#30D158' : '#0084FF') : activeTheme.textSecondary}
                     />
-                    <Text style={{ fontSize: 13, fontWeight: isSelected ? '700' : '600', color: isSelected ? (optMode === 'doorstep' ? '#30D158' : '#0084FF') : activeTheme.textPrimary }}>
+                    <Text style={{ fontSize: 13, fontWeight: isSelected ? '700' : '600', color: isSelected ? (optMode === 'doorstep' || optMode === 'both' ? '#30D158' : '#0084FF') : activeTheme.textPrimary }}>
                       {optLabel}
                     </Text>
                   </View>
-                  {isSelected ? <MaterialCommunityIcons name="check" size={16} color={optMode === 'doorstep' ? '#30D158' : '#0084FF'} /> : null}
+                  {isSelected ? <MaterialCommunityIcons name="check" size={16} color={optMode === 'doorstep' || optMode === 'both' ? '#30D158' : '#0084FF'} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -10397,14 +10407,16 @@ function ProviderAppContent() {
                           name={
                             quickViewService.serviceMode === 'online'
                               ? 'wifi'
-                              : quickViewService.serviceMode === 'doorstep'
-                                ? 'home-map-marker'
-                                : quickViewService.serviceMode === 'service_center'
-                                  ? 'garage-open'
-                                  : 'map-marker-radius-outline'
+                              : quickViewService.serviceMode === 'both'
+                                ? 'map-marker-check-outline'
+                                : quickViewService.serviceMode === 'doorstep'
+                                  ? 'home-map-marker'
+                                  : quickViewService.serviceMode === 'service_center'
+                                    ? 'garage-open'
+                                    : 'map-marker-radius-outline'
                           }
                           size={16}
-                          color={quickViewService.serviceMode === 'doorstep' ? '#30D158' : '#0084FF'}
+                          color={quickViewService.serviceMode === 'doorstep' || quickViewService.serviceMode === 'both' ? '#30D158' : '#0084FF'}
                         />
                         <Text style={[styles.infoRowText, { color: activeTheme.textPrimary }]}>
                           Mode: <Text style={{ fontWeight: '700' }}>{formatServiceModeLabel(quickViewService.serviceMode)}</Text> • Range: <Text style={{ fontWeight: '700', color: '#05C279' }}>{quickViewService.serviceRangeKm || 10} km</Text>

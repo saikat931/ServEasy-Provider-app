@@ -68,7 +68,7 @@ export interface ServiceAddonItem {
   price: number;
 }
 
-export type ServiceModeValue = 'offline' | 'online' | 'doorstep' | 'service_center';
+export type ServiceModeValue = 'offline' | 'online' | 'doorstep' | 'service_center' | 'both';
 
 export const VEHICLE_CATEGORY_OPTIONS = [
   { key: 'Bike', title: 'Bike', desc: 'Motorcycles & Cruisers', icon: 'motorbike' as const },
@@ -643,6 +643,7 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
             serviceMode: (() => {
               const rawMode = String(s.service_mode || 'offline').toLowerCase().trim();
               if (rawMode === 'online') return 'online' as const;
+              if (rawMode === 'both') return 'both' as const;
               if (rawMode === 'doorstep') return 'doorstep' as const;
               if (rawMode === 'service_center' || rawMode === 'shop' || rawMode === 'center') return 'service_center' as const;
               return 'offline' as const;
