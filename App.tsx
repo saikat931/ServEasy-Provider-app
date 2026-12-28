@@ -48,6 +48,7 @@ import { getServiceIcon } from './src/services/serviceIcons';
 import {
   ProviderBooking,
   ProviderServiceItem,
+  ServiceModeValue,
   ServiceAddonItem,
   ProviderUser,
   ProviderProfileData,
@@ -101,7 +102,7 @@ interface ServiceFormDraft {
   worksListText: string;
   subcategory: string;
   subcategoryId?: number;
-  serviceMode: 'offline' | 'online';
+  serviceMode: ServiceModeValue;
   rate: string;
   duration: string;
   rangeKm: number;
@@ -137,6 +138,39 @@ const isWashServiceSelection = (name: string, subName: string, subId?: number): 
     s.includes('wash') ||
     n.includes('wash')
   );
+};
+
+const isPartsServiceSelection = (name: string, subName: string, subId?: number): boolean => {
+  const n = (name || '').toLowerCase();
+  const s = (subName || '').toLowerCase();
+  return (
+    subId === 7 ||
+    s.includes('vehicle parts') ||
+    s.includes('parts') ||
+    n.includes('parts')
+  );
+};
+
+const resolveServiceModeForCategory = (
+  mode: ServiceModeValue | undefined,
+  name: string,
+  subName: string,
+  subId?: number
+): ServiceModeValue => {
+  if (isWashServiceSelection(name, subName, subId)) {
+    return 'offline';
+  }
+  if (isPartsServiceSelection(name, subName, subId)) {
+    return mode === 'service_center' ? 'service_center' : 'doorstep';
+  }
+  return mode === 'online' ? 'online' : 'offline';
+};
+
+const formatServiceModeLabel = (mode?: ServiceModeValue): string => {
+  if (mode === 'doorstep') return 'Doorstep Replacement';
+  if (mode === 'service_center') return 'At Shop / Workshop';
+  if (mode === 'online') return 'Online';
+  return 'Offline';
 };
 
 // Android optimization wrapper to bypass expensive BlurView screenshots on Android
@@ -3163,8 +3197,12 @@ function ProviderAppContent() {
     const matchedSubId =
       addServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
-    const isWash = isWashServiceSelection(cleanName, cleanSub, matchedSubId);
-    const finalMode: 'offline' | 'online' = isWash ? 'offline' : addServiceDraft.serviceMode;
+    const finalMode: ServiceModeValue = resolveServiceModeForCategory(
+      addServiceDraft.serviceMode,
+      cleanName,
+      cleanSub,
+      matchedSubId
+    );
     const worksArr = parseWorksLines(addServiceDraft.worksListText);
     const cleanAddons = addServiceDraft.addons
       .map((a) => ({ name: (a.name || '').trim(), price: Math.max(0, Number(a.price) || 0) }))
@@ -3283,14 +3321,19 @@ function ProviderAppContent() {
     const matchedSub = subcategoriesList.find(
       (item) => item.id === service.subcategoryId || item.name.toLowerCase() === (service.subcategory || '').toLowerCase()
     );
-    const isWash = isWashServiceSelection(service.name, service.subcategory, matchedSub?.id || service.subcategoryId);
+    const matchedSubId = matchedSub?.id || service.subcategoryId;
     setEditServiceDraft({
       name: service.name || '',
       description: service.description || '',
       worksListText: (service.worksList || []).join('\n'),
       subcategory: service.subcategory || '',
       subcategoryId: service.subcategoryId ?? matchedSub?.id,
-      serviceMode: isWash ? 'offline' : (service.serviceMode || 'offline'),
+      serviceMode: resolveServiceModeForCategory(
+        service.serviceMode,
+        service.name || '',
+        service.subcategory || '',
+        matchedSubId
+      ),
       rate: rawRate,
       duration: rawDur || '60',
       rangeKm: Math.max(1, Math.min(200, Math.round(service.serviceRangeKm || 10))),
@@ -3320,8 +3363,12 @@ function ProviderAppContent() {
     const matchedSubId =
       editServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
-    const isWash = isWashServiceSelection(cleanName, cleanSub, matchedSubId);
-    const finalMode: 'offline' | 'online' = isWash ? 'offline' : editServiceDraft.serviceMode;
+    const finalMode: ServiceModeValue = resolveServiceModeForCategory(
+      editServiceDraft.serviceMode,
+      cleanName,
+      cleanSub,
+      matchedSubId
+    );
     const worksArr = parseWorksLines(editServiceDraft.worksListText);
     const cleanAddons = editServiceDraft.addons
       .map((a) => ({ name: (a.name || '').trim(), price: Math.max(0, Number(a.price) || 0) }))
@@ -3563,6 +3610,7 @@ function ProviderAppContent() {
     onCloseModeDropdown: () => void;
   }) => {
     const washLocked = isWashServiceSelection(draft.name, draft.subcategory, draft.subcategoryId);
+    const isPartsMode = !washLocked && isPartsServiceSelection(draft.name, draft.subcategory, draft.subcategoryId);
     const activeImagePreview = draft.localImageUri || draft.existingImageUrl || '';
     const clampedRange = Math.max(1, Math.min(200, Math.round(draft.rangeKm || 10)));
     const rangePct = ((clampedRange - 1) / 199) * 100;
@@ -3584,11 +3632,10 @@ function ProviderAppContent() {
           placeholderTextColor={activeTheme.textSecondary}
           value={draft.name}
           onChangeText={(text) => {
-            const nextWash = isWashServiceSelection(text, draft.subcategory, draft.subcategoryId);
             setDraft((prev) => ({
               ...prev,
               name: text,
-              serviceMode: nextWash ? 'offline' : prev.serviceMode,
+              serviceMode: resolveServiceModeForCategory(prev.serviceMode, text, prev.subcategory, prev.subcategoryId),
             }));
           }}
         />
@@ -3655,12 +3702,11 @@ function ProviderAppContent() {
             onToggleSubDropdown();
           },
           onSelect: (sub) => {
-            const nextWash = isWashServiceSelection(draft.name, sub.name, sub.id);
             setDraft((prev) => ({
               ...prev,
               subcategory: sub.name,
               subcategoryId: sub.id,
-              serviceMode: nextWash ? 'offline' : prev.serviceMode,
+              serviceMode: resolveServiceModeForCategory(prev.serviceMode, prev.name, sub.name, sub.id),
             }));
             onCloseSubDropdown();
           },
@@ -3672,6 +3718,10 @@ function ProviderAppContent() {
           {washLocked ? (
             <Text style={{ fontSize: 10, color: '#F59E0B', fontWeight: '600', marginBottom: 4 }}>
               Wash services require Offline
+            </Text>
+          ) : isPartsMode ? (
+            <Text style={{ fontSize: 10, color: '#30D158', fontWeight: '600', marginBottom: 4 }}>
+              Doorstep Replacement or At Shop
             </Text>
           ) : null}
         </View>
@@ -3694,12 +3744,20 @@ function ProviderAppContent() {
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <MaterialCommunityIcons
-              name={draft.serviceMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+              name={
+                draft.serviceMode === 'online'
+                  ? 'wifi'
+                  : draft.serviceMode === 'doorstep'
+                    ? 'home-map-marker'
+                    : draft.serviceMode === 'service_center'
+                      ? 'garage-open'
+                      : 'map-marker-radius-outline'
+              }
               size={16}
-              color="#0084FF"
+              color={draft.serviceMode === 'doorstep' ? '#30D158' : '#0084FF'}
             />
             <Text style={{ fontSize: 13, fontWeight: '600', color: activeTheme.textPrimary }}>
-              {draft.serviceMode === 'online' ? 'Online' : 'Offline'}
+              {formatServiceModeLabel(draft.serviceMode)}
             </Text>
           </View>
           <MaterialCommunityIcons
@@ -3719,9 +3777,25 @@ function ProviderAppContent() {
               overflow: 'hidden',
             }}
           >
-            {(['offline', 'online'] as const).map((optMode, idx) => {
+            {(isPartsMode ? (['doorstep', 'service_center'] as const) : (['offline', 'online'] as const)).map((optMode, idx) => {
               const disabled = optMode === 'online' && washLocked;
               const isSelected = draft.serviceMode === optMode;
+              const optIcon =
+                optMode === 'online'
+                  ? 'wifi'
+                  : optMode === 'doorstep'
+                    ? 'home-map-marker'
+                    : optMode === 'service_center'
+                      ? 'garage-open'
+                      : 'map-marker-radius-outline';
+              const optLabel =
+                optMode === 'doorstep'
+                  ? 'Doorstep Replacement'
+                  : optMode === 'service_center'
+                    ? 'At Shop / Workshop'
+                    : optMode === 'online'
+                      ? 'Online (Remote / Virtual)'
+                      : 'Offline (Doorstep / Shop Visit)';
               return (
                 <TouchableOpacity
                   key={optMode}
@@ -3744,15 +3818,15 @@ function ProviderAppContent() {
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <MaterialCommunityIcons
-                      name={optMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+                      name={optIcon}
                       size={16}
-                      color={isSelected ? '#0084FF' : activeTheme.textSecondary}
+                      color={isSelected ? (optMode === 'doorstep' ? '#30D158' : '#0084FF') : activeTheme.textSecondary}
                     />
-                    <Text style={{ fontSize: 13, fontWeight: isSelected ? '700' : '600', color: isSelected ? '#0084FF' : activeTheme.textPrimary }}>
-                      {optMode === 'online' ? 'Online (Remote / Virtual)' : 'Offline (Doorstep / Shop Visit)'}
+                    <Text style={{ fontSize: 13, fontWeight: isSelected ? '700' : '600', color: isSelected ? (optMode === 'doorstep' ? '#30D158' : '#0084FF') : activeTheme.textPrimary }}>
+                      {optLabel}
                     </Text>
                   </View>
-                  {isSelected ? <MaterialCommunityIcons name="check" size={16} color="#0084FF" /> : null}
+                  {isSelected ? <MaterialCommunityIcons name="check" size={16} color={optMode === 'doorstep' ? '#30D158' : '#0084FF'} /> : null}
                 </TouchableOpacity>
               );
             })}
@@ -10213,12 +10287,20 @@ function ProviderAppContent() {
                       </View>
                       <View style={styles.infoRow}>
                         <MaterialCommunityIcons
-                          name={quickViewService.serviceMode === 'online' ? 'wifi' : 'map-marker-radius-outline'}
+                          name={
+                            quickViewService.serviceMode === 'online'
+                              ? 'wifi'
+                              : quickViewService.serviceMode === 'doorstep'
+                                ? 'home-map-marker'
+                                : quickViewService.serviceMode === 'service_center'
+                                  ? 'garage-open'
+                                  : 'map-marker-radius-outline'
+                          }
                           size={16}
-                          color="#0084FF"
+                          color={quickViewService.serviceMode === 'doorstep' ? '#30D158' : '#0084FF'}
                         />
                         <Text style={[styles.infoRowText, { color: activeTheme.textPrimary }]}>
-                          Mode: <Text style={{ fontWeight: '700' }}>{(quickViewService.serviceMode || 'offline').toUpperCase()}</Text> • Range: <Text style={{ fontWeight: '700', color: '#05C279' }}>{quickViewService.serviceRangeKm || 10} km</Text>
+                          Mode: <Text style={{ fontWeight: '700' }}>{formatServiceModeLabel(quickViewService.serviceMode)}</Text> • Range: <Text style={{ fontWeight: '700', color: '#05C279' }}>{quickViewService.serviceRangeKm || 10} km</Text>
                         </Text>
                       </View>
                     </View>

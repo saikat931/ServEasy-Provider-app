@@ -68,6 +68,8 @@ export interface ServiceAddonItem {
   price: number;
 }
 
+export type ServiceModeValue = 'offline' | 'online' | 'doorstep' | 'service_center';
+
 export interface ProviderServiceItem {
   id: string;
   numericId: number;
@@ -76,7 +78,7 @@ export interface ProviderServiceItem {
   subcategoryId?: number;
   description?: string;
   worksList?: string[];
-  serviceMode?: 'offline' | 'online';
+  serviceMode?: ServiceModeValue;
   serviceRangeKm?: number;
   addons?: ServiceAddonItem[];
   primaryImage?: string | null;
@@ -629,7 +631,13 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
             subcategoryId: Number(s.subcategory_id || 0) || undefined,
             description: s.description ? String(s.description) : '',
             worksList: parsedWorks,
-            serviceMode: String(s.service_mode || 'offline').toLowerCase() === 'online' ? 'online' : 'offline',
+            serviceMode: (() => {
+              const rawMode = String(s.service_mode || 'offline').toLowerCase().trim();
+              if (rawMode === 'online') return 'online' as const;
+              if (rawMode === 'doorstep') return 'doorstep' as const;
+              if (rawMode === 'service_center' || rawMode === 'shop' || rawMode === 'center') return 'service_center' as const;
+              return 'offline' as const;
+            })(),
             serviceRangeKm: Number(s.service_range_km) || 10,
             addons: parsedAddons,
             primaryImage: rawImg && !rawImg.includes('service-placeholder') ? rawImg : null,
@@ -677,7 +685,6 @@ export const DEFAULT_SUBCATEGORIES: ProviderSubcategoryItem[] = [
   { id: 3, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Repair' },
   { id: 6, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Servicing' },
   { id: 7, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Vehicle Parts' },
-  { id: 8, categoryId: 1, categoryName: 'Automotive & Vehicles', name: 'Garage Service' },
   { id: 4, categoryId: 2, categoryName: 'Home & Living Services', name: 'Room Cleaning' },
   { id: 9, categoryId: 2, categoryName: 'Home & Living Services', name: 'Home Maintenance' },
   { id: 10, categoryId: 2, categoryName: 'Home & Living Services', name: 'Bathroom Wash' },
@@ -739,7 +746,7 @@ export async function createProviderServiceApi(
     subcategory_name?: string;
     description?: string;
     works_list?: string | string[];
-    service_mode?: 'offline' | 'online';
+    service_mode?: ServiceModeValue;
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
@@ -791,7 +798,7 @@ export async function updateProviderServiceApi(
     subcategory_name?: string;
     description?: string;
     works_list?: string | string[];
-    service_mode?: 'offline' | 'online';
+    service_mode?: ServiceModeValue;
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
