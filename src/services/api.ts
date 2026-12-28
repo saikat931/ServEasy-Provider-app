@@ -70,6 +70,14 @@ export interface ServiceAddonItem {
 
 export type ServiceModeValue = 'offline' | 'online' | 'doorstep' | 'service_center';
 
+export const VEHICLE_CATEGORY_OPTIONS = [
+  { key: 'Bike', title: 'Bike', desc: 'Motorcycles & Cruisers', icon: 'motorbike' as const },
+  { key: 'Scooter', title: 'Scooter', desc: 'Scootys & EV Mopeds', icon: 'scooter' as const },
+  { key: 'Car', title: 'Car', desc: 'Hatchbacks & Sedans', icon: 'car-side' as const },
+  { key: 'SUV', title: 'SUV', desc: 'SUVs & Compact MUVs', icon: 'car-estate' as const },
+  { key: 'Luxury', title: 'Luxury Car', desc: 'Sports, German & Exotic Cars', icon: 'car-sports' as const },
+] as const;
+
 export interface ProviderServiceItem {
   id: string;
   numericId: number;
@@ -79,6 +87,7 @@ export interface ProviderServiceItem {
   description?: string;
   worksList?: string[];
   serviceMode?: ServiceModeValue;
+  vehicleTypes?: string[];
   serviceRangeKm?: number;
   addons?: ServiceAddonItem[];
   primaryImage?: string | null;
@@ -638,6 +647,15 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
               if (rawMode === 'service_center' || rawMode === 'shop' || rawMode === 'center') return 'service_center' as const;
               return 'offline' as const;
             })(),
+            vehicleTypes: (() => {
+              if (!s.vehicle_types) return undefined;
+              try {
+                const parsed = typeof s.vehicle_types === 'string' ? JSON.parse(s.vehicle_types) : s.vehicle_types;
+                return Array.isArray(parsed) && parsed.length > 0 ? parsed.map(String) : undefined;
+              } catch {
+                return undefined;
+              }
+            })(),
             serviceRangeKm: Number(s.service_range_km) || 10,
             addons: parsedAddons,
             primaryImage: rawImg && !rawImg.includes('service-placeholder') ? rawImg : null,
@@ -747,6 +765,7 @@ export async function createProviderServiceApi(
     description?: string;
     works_list?: string | string[];
     service_mode?: ServiceModeValue;
+    vehicle_types?: string[];
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
@@ -769,6 +788,7 @@ export async function createProviderServiceApi(
         description: serviceData.description || undefined,
         works_list: serviceData.works_list || undefined,
         service_mode: serviceData.service_mode || 'offline',
+        vehicle_types: serviceData.vehicle_types || undefined,
         service_range_km: serviceData.service_range_km ?? 10,
         addons: serviceData.addons || undefined,
         image_url: serviceData.image_url || undefined,
@@ -799,6 +819,7 @@ export async function updateProviderServiceApi(
     description?: string;
     works_list?: string | string[];
     service_mode?: ServiceModeValue;
+    vehicle_types?: string[];
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
@@ -823,6 +844,7 @@ export async function updateProviderServiceApi(
         description: serviceData.description ?? undefined,
         works_list: serviceData.works_list ?? undefined,
         service_mode: serviceData.service_mode || undefined,
+        vehicle_types: serviceData.vehicle_types !== undefined ? serviceData.vehicle_types : undefined,
         service_range_km: serviceData.service_range_km ?? undefined,
         addons: serviceData.addons ?? undefined,
         image_url: serviceData.image_url || undefined,

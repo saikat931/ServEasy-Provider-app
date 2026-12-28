@@ -49,6 +49,7 @@ import {
   ProviderBooking,
   ProviderServiceItem,
   ServiceModeValue,
+  VEHICLE_CATEGORY_OPTIONS,
   ServiceAddonItem,
   ProviderUser,
   ProviderProfileData,
@@ -103,6 +104,7 @@ interface ServiceFormDraft {
   subcategory: string;
   subcategoryId?: number;
   serviceMode: ServiceModeValue;
+  vehicleTypes: string[];
   rate: string;
   duration: string;
   rangeKm: number;
@@ -118,6 +120,7 @@ const createEmptyServiceDraft = (): ServiceFormDraft => ({
   subcategory: '',
   subcategoryId: undefined,
   serviceMode: 'offline',
+  vehicleTypes: [],
   rate: '',
   duration: '60',
   rangeKm: 10,
@@ -3197,6 +3200,17 @@ function ProviderAppContent() {
     const matchedSubId =
       addServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
+    const isParts = isPartsServiceSelection(cleanName, cleanSub, matchedSubId);
+    const cleanVehicleTypes = isParts
+      ? addServiceDraft.vehicleTypes.filter(Boolean)
+      : [];
+    if (isParts && cleanVehicleTypes.length === 0) {
+      Alert.alert(
+        'Vehicle Category Required',
+        'Please select at least one vehicle category (Bike, Scooter, Car, SUV, or Luxury Car) for Vehicle Parts.'
+      );
+      return;
+    }
     const finalMode: ServiceModeValue = resolveServiceModeForCategory(
       addServiceDraft.serviceMode,
       cleanName,
@@ -3232,6 +3246,7 @@ function ProviderAppContent() {
         description: cleanDesc,
         worksList: worksArr,
         serviceMode: finalMode,
+        vehicleTypes: cleanVehicleTypes.length > 0 ? cleanVehicleTypes : undefined,
         serviceRangeKm: rangeKm,
         addons: cleanAddons,
         primaryImage: uploadedImageUrl || null,
@@ -3249,6 +3264,7 @@ function ProviderAppContent() {
           description: cleanDesc,
           works_list: worksArr,
           service_mode: finalMode,
+          vehicle_types: cleanVehicleTypes.length > 0 ? cleanVehicleTypes : undefined,
           service_range_km: rangeKm,
           addons: cleanAddons,
           image_url: uploadedImageUrl,
@@ -3334,6 +3350,7 @@ function ProviderAppContent() {
         service.subcategory || '',
         matchedSubId
       ),
+      vehicleTypes: Array.isArray(service.vehicleTypes) ? [...service.vehicleTypes] : [],
       rate: rawRate,
       duration: rawDur || '60',
       rangeKm: Math.max(1, Math.min(200, Math.round(service.serviceRangeKm || 10))),
@@ -3363,6 +3380,17 @@ function ProviderAppContent() {
     const matchedSubId =
       editServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
+    const isParts = isPartsServiceSelection(cleanName, cleanSub, matchedSubId);
+    const cleanVehicleTypes = isParts
+      ? editServiceDraft.vehicleTypes.filter(Boolean)
+      : [];
+    if (isParts && cleanVehicleTypes.length === 0) {
+      Alert.alert(
+        'Vehicle Category Required',
+        'Please select at least one vehicle category (Bike, Scooter, Car, SUV, or Luxury Car) for Vehicle Parts.'
+      );
+      return;
+    }
     const finalMode: ServiceModeValue = resolveServiceModeForCategory(
       editServiceDraft.serviceMode,
       cleanName,
@@ -3402,6 +3430,7 @@ function ProviderAppContent() {
           subcategory_id: matchedSubId,
           subcategory_name: cleanSub,
           service_mode: finalMode,
+          vehicle_types: isParts ? cleanVehicleTypes : undefined,
           service_range_km: rangeKm,
           addons: cleanAddons,
           image_url: nextImageUrl,
@@ -3425,6 +3454,7 @@ function ProviderAppContent() {
             description: cleanDesc,
             worksList: worksArr,
             serviceMode: finalMode,
+            vehicleTypes: isParts ? cleanVehicleTypes : s.vehicleTypes,
             serviceRangeKm: rangeKm,
             addons: cleanAddons,
             primaryImage: nextImageUrl || null,
@@ -3830,6 +3860,83 @@ function ProviderAppContent() {
                 </TouchableOpacity>
               );
             })}
+          </View>
+        )}
+
+        {/* 5b. Vehicle Categories (Vehicle Parts) */}
+        {isPartsMode && (
+          <View style={{ marginBottom: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary, marginBottom: 0 }]}>
+                Vehicle Categories Supported *
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  const allKeys = VEHICLE_CATEGORY_OPTIONS.map((v) => v.key);
+                  const allSelected = allKeys.every((k) => draft.vehicleTypes.includes(k));
+                  setDraft((prev) => ({
+                    ...prev,
+                    vehicleTypes: allSelected ? [] : allKeys,
+                  }));
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0084FF' }}>
+                  {VEHICLE_CATEGORY_OPTIONS.every((v) => draft.vehicleTypes.includes(v.key)) ? 'Clear All' : 'Select All'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 10, color: activeTheme.textSecondary, marginBottom: 8 }}>
+              Choose one or more (e.g. only Bike parts, or Bike + Scooter, or all 5).
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {VEHICLE_CATEGORY_OPTIONS.map((opt) => {
+                const selected = draft.vehicleTypes.includes(opt.key);
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    onPress={() => {
+                      setDraft((prev) => {
+                        const exists = prev.vehicleTypes.includes(opt.key);
+                        const next = exists
+                          ? prev.vehicleTypes.filter((v) => v !== opt.key)
+                          : [...prev.vehicleTypes, opt.key];
+                        return { ...prev, vehicleTypes: next };
+                      });
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: selected ? '#30D158' : activeTheme.cardBorder,
+                      backgroundColor: selected
+                        ? 'rgba(48, 209, 88, 0.16)'
+                        : theme === 'dark'
+                          ? '#1C1F24'
+                          : '#F8FAFC',
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name={opt.icon}
+                      size={16}
+                      color={selected ? '#30D158' : activeTheme.textSecondary}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: selected ? '700' : '600',
+                        color: selected ? '#30D158' : activeTheme.textPrimary,
+                      }}
+                    >
+                      {opt.title}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         )}
 
@@ -10303,6 +10410,14 @@ function ProviderAppContent() {
                           Mode: <Text style={{ fontWeight: '700' }}>{formatServiceModeLabel(quickViewService.serviceMode)}</Text> • Range: <Text style={{ fontWeight: '700', color: '#05C279' }}>{quickViewService.serviceRangeKm || 10} km</Text>
                         </Text>
                       </View>
+                      {quickViewService.vehicleTypes && quickViewService.vehicleTypes.length > 0 && (
+                        <View style={styles.infoRow}>
+                          <MaterialCommunityIcons name="car-multiple" size={16} color="#30D158" />
+                          <Text style={[styles.infoRowText, { color: activeTheme.textPrimary }]}>
+                            Vehicles: <Text style={{ fontWeight: '700' }}>{quickViewService.vehicleTypes.map((v) => v === 'Luxury' ? 'Luxury Car' : v).join(', ')}</Text>
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     {quickViewService.description ? (
