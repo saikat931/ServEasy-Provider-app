@@ -48,6 +48,10 @@ export interface ProviderBooking {
   serviceType?: string;
   issueCategory?: string;
   isBreakdown?: boolean;
+  serviceMetadata?: Record<string, any>;
+  vehicleImageUrl?: string;
+  partSource?: string;
+  partName?: string;
   extras?: any[];
   notes?: string;
   startedAt?: string | null;
@@ -339,7 +343,7 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             status: cleanStatus,
             paymentMethod: item.payment_method || 'COD',
             paymentStatus: (item.payment_status || 'PENDING').toUpperCase(),
-            locationType: (item.location_type === 'shop' ? 'shop' : 'doorstep') as 'doorstep' | 'shop',
+            locationType: ((item.location_type === 'shop' || item.location_type === 'service_center' || item.location_type === 'center') ? 'shop' : 'doorstep') as 'doorstep' | 'shop',
             address: item.address || 'Customer doorstep location',
             landmark: item.landmark || undefined,
             pincode: item.pincode || undefined,
@@ -352,6 +356,23 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             serviceType: item.service_type || undefined,
             issueCategory: item.issue_category || undefined,
             isBreakdown: Boolean(Number(item.is_breakdown || 0)),
+            ...(() => {
+              let meta: Record<string, any> = {};
+              if (item.service_metadata) {
+                try {
+                  meta = typeof item.service_metadata === 'string' ? JSON.parse(item.service_metadata) : item.service_metadata;
+                  if (!meta || typeof meta !== 'object') meta = {};
+                } catch {
+                  meta = {};
+                }
+              }
+              return {
+                serviceMetadata: Object.keys(meta).length > 0 ? meta : undefined,
+                vehicleImageUrl: meta.vehicle_image_url ? String(meta.vehicle_image_url) : undefined,
+                partSource: meta.part_source ? String(meta.part_source) : undefined,
+                partName: meta.part_name ? String(meta.part_name) : undefined,
+              };
+            })(),
             extras: parsedExtras,
             notes: item.notes || undefined,
             startedAt: item.started_at || null,

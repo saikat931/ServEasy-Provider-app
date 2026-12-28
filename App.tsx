@@ -9861,6 +9861,27 @@ function ProviderAppContent() {
                           </Text>
                         </View>
                       )}
+                      {(quickViewBooking.partSource || quickViewBooking.partName) && (
+                        <View style={styles.infoRow}>
+                          <MaterialCommunityIcons name="cog-outline" size={16} color="#30D158" />
+                          <Text style={[styles.infoRowText, { color: '#30D158', fontWeight: '700' }]}>
+                            {quickViewBooking.partSource === 'customer_owned' ? 'Own Part (Replace Only)' : 'Buy Part + Replace'}
+                            {quickViewBooking.partName ? ` • ${quickViewBooking.partName}` : ''}
+                          </Text>
+                        </View>
+                      )}
+                      {quickViewBooking.vehicleImageUrl && (
+                        <View style={{ marginTop: 8 }}>
+                          <Text style={{ fontSize: 12, color: activeTheme.textSecondary, marginBottom: 6, fontWeight: '600' }}>
+                            Customer Vehicle Photo
+                          </Text>
+                          <Image
+                            source={{ uri: quickViewBooking.vehicleImageUrl }}
+                            style={{ width: '100%', height: 170, borderRadius: 12, borderWidth: 1, borderColor: activeTheme.cardBorder, backgroundColor: 'rgba(0,0,0,0.2)' }}
+                            resizeMode="cover"
+                          />
+                        </View>
+                      )}
                       {quickViewBooking.notes && (
                         <View style={[styles.infoRow, { alignItems: 'flex-start' }]}>
                           <MaterialCommunityIcons name="note-text-outline" size={16} color={activeTheme.textSecondary} style={{ marginTop: 2 }} />
