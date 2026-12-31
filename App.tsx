@@ -1226,6 +1226,10 @@ function ProviderAppContent() {
               } else if (ev.event_name === 'booking.cancelled') {
                 stopIncomingBookingAlert({ muteBookingId: bId, clearNotification: true });
                 lastUpdateEvent = ev;
+              } else if (ev.event_name === 'booking.taken') {
+                stopIncomingBookingAlert({ muteBookingId: bId, clearToast: true, clearNotification: true });
+                setBookings((prev) => prev.filter((b) => b.numericId !== bId));
+                lastUpdateEvent = ev;
               } else {
                 lastUpdateEvent = ev;
               }
@@ -1248,6 +1252,12 @@ function ProviderAppContent() {
                 toastTitle = '❌ Booking Cancelled';
                 toastMsg = `Booking ${bNumber} was cancelled by the customer.`;
                 toastType = 'warning';
+              } else if (lastUpdateEvent.event_name === 'booking.taken') {
+                toastTitle = '⚡ Request Claimed';
+                toastMsg = (lastUpdateEvent.payload as any)?.declined_by_self
+                  ? `You declined request ${bNumber}.`
+                  : `Booking ${bNumber} was accepted by another provider.`;
+                toastType = 'info';
               }
 
               setLiveToast({
@@ -1825,7 +1835,17 @@ function ProviderAppContent() {
         showCustomAlert('Booking Accepted', `Booking ${booking.bookingNumber} is now confirmed.`);
       } else {
         const msg = res.message || '';
-        if (msg.includes('OUTSTANDING_SERVICE_CHARGE')) {
+        if (msg.includes('ALREADY_TAKEN')) {
+          setBookings((prev) => prev.filter((b) => b.numericId !== booking.numericId));
+          if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
+            setQuickViewBooking(null);
+          }
+          showCustomAlert(
+            'Already Taken',
+            msg.replace('ALREADY_TAKEN:', '').trim() || 'Another service provider accepted this booking first.'
+          );
+          loadLiveData(false);
+        } else if (msg.includes('OUTSTANDING_SERVICE_CHARGE')) {
           showCustomAlert(
             'Cannot Accept Booking',
             msg.replace('OUTSTANDING_SERVICE_CHARGE:', '').trim() + '\n\nPlease pay your site service charge to accept new customer bookings.',
@@ -1867,15 +1887,32 @@ function ProviderAppContent() {
               const res = await updateProviderBookingStatusApi(booking.numericId, 'rejected', activeProviderId, 'Declined by provider');
               if (res.success) {
                 const nowIso = new Date().toISOString();
-                setBookings((prev) =>
-                  prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'rejected', updatedAt: nowIso } : b))
-                );
-                if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
-                  setQuickViewBooking({ ...quickViewBooking, status: 'rejected', updatedAt: nowIso });
+                if (booking.isBroadcastOffer) {
+                  setBookings((prev) => prev.filter((b) => b.numericId !== booking.numericId));
+                  if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
+                    setQuickViewBooking(null);
+                  }
+                  showCustomAlert('Request Declined', `Open request ${booking.bookingNumber} was removed from your queue.`);
+                } else {
+                  setBookings((prev) =>
+                    prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'rejected', updatedAt: nowIso } : b))
+                  );
+                  if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
+                    setQuickViewBooking({ ...quickViewBooking, status: 'rejected', updatedAt: nowIso });
+                  }
+                  showCustomAlert('Booking Declined', `Booking ${booking.bookingNumber} has been rejected.`);
                 }
-                showCustomAlert('Booking Declined', `Booking ${booking.bookingNumber} has been rejected.`);
               } else {
-                showCustomAlert('Update Failed', res.message);
+                const msg = res.message || '';
+                if (msg.includes('ALREADY_TAKEN')) {
+                  setBookings((prev) => prev.filter((b) => b.numericId !== booking.numericId));
+                  if (quickViewBooking && quickViewBooking.numericId === booking.numericId) {
+                    setQuickViewBooking(null);
+                  }
+                  showCustomAlert('Already Taken', msg.replace('ALREADY_TAKEN:', '').trim() || 'Another service provider accepted this booking.');
+                } else {
+                  showCustomAlert('Update Failed', msg);
+                }
               }
             } finally {
               setActionInProgressId(null);
@@ -4262,6 +4299,22 @@ function ProviderAppContent() {
                 {booking.locationType === 'doorstep' ? 'Doorstep' : 'At Shop'}
               </Text>
             </View>
+            {booking.isBroadcastOffer && booking.status === 'pending' && (
+              <View
+                style={[
+                  styles.locationTypePillNew,
+                  {
+                    backgroundColor: 'rgba(255, 159, 10, 0.16)',
+                    borderColor: 'rgba(255, 159, 10, 0.45)',
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons name="lightning-bolt" size={11} color="#FF9F0A" />
+                <Text style={[styles.locationTypePillTextNew, { color: '#FF9F0A' }]}>
+                  Open • First Wins
+                </Text>
+              </View>
+            )}
           </View>
 
           <View style={[styles.bookingStatusBadgeNew, { backgroundColor: statusStyle.bg }]}>

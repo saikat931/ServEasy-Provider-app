@@ -36,6 +36,8 @@ export interface ProviderBooking {
   paymentMethod: string;
   paymentStatus: string;
   locationType: 'doorstep' | 'shop';
+  isBroadcast?: boolean;
+  isBroadcastOffer?: boolean;
   address: string;
   landmark?: string;
   pincode?: string;
@@ -116,7 +118,7 @@ export interface ProviderStats {
 
 export interface LiveProviderEvent {
   id: number;
-  event_name: 'booking.created' | 'booking.accepted' | 'booking.rejected' | 'booking.cancelled' | 'booking.updated';
+  event_name: 'booking.created' | 'booking.accepted' | 'booking.rejected' | 'booking.cancelled' | 'booking.updated' | 'booking.taken';
   booking_id: number;
   payload: {
     booking_id: number;
@@ -355,6 +357,8 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
             paymentMethod: item.payment_method || 'COD',
             paymentStatus: (item.payment_status || 'PENDING').toUpperCase(),
             locationType: ((item.location_type === 'shop' || item.location_type === 'service_center' || item.location_type === 'center') ? 'shop' : 'doorstep') as 'doorstep' | 'shop',
+            isBroadcast: Boolean(Number(item.is_broadcast || 0)),
+            isBroadcastOffer: Boolean(Number(item.is_broadcast_offer || 0)),
             address: item.address || 'Customer doorstep location',
             landmark: item.landmark || undefined,
             pincode: item.pincode || undefined,
