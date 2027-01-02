@@ -5,7 +5,6 @@ import {
   View,
   TouchableOpacity,
   ScrollView,
-  RefreshControl,
 } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -50,7 +49,6 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
   const isDark = theme === 'dark';
   const [filter, setFilter] = useState<'all' | 'unread' | 'booking' | 'system'>('all');
   const [storedAlerts, setStoredAlerts] = useState<StoredAlertItem[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
 
   const storageKey = providerId ? `${STORAGE_KEY_PREFIX}${providerId}` : `${STORAGE_KEY_PREFIX}guest`;
 
@@ -126,12 +124,6 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
   useEffect(() => {
     loadAlerts();
   }, [loadAlerts]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadAlerts();
-    setRefreshing(false);
-  };
 
   const markAllRead = async () => {
     const updated = storedAlerts.map((a) => ({ ...a, read: true }));
@@ -250,14 +242,8 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
         Showing alerts from the last 2 days · Older alerts are auto-cleared
       </Text>
 
-      {/* Notifications List */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0084FF" colors={['#0084FF']} />
-        }
-        contentContainerStyle={{ paddingBottom: 24 }}
-      >
+      {/* Notifications List (scroll & pull-to-refresh handled by outer ScrollView in App.tsx) */}
+      <View style={{ paddingBottom: 24 }}>
         {filteredAlerts.length === 0 ? (
           <GlassCard theme={theme} style={[styles.emptyCard, { borderColor: cardBorder }]}>
             <MaterialCommunityIcons name="bell-check-outline" size={44} color={secondaryText} />
@@ -367,7 +353,7 @@ export const ProviderNotificationsSection: React.FC<ProviderNotificationsSection
             <Text style={styles.clearAllText}>Clear All Alerts</Text>
           </TouchableOpacity>
         )}
-      </ScrollView>
+      </View>
     </View>
   );
 };
