@@ -6306,12 +6306,39 @@ function ProviderAppContent() {
                   />
                 </View>
                 <View style={[styles.webFormRow, { flex: 1 }]}>
-                  <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Working Hours:</Text>
+                  <Text style={[styles.webFormLabel, { color: activeTheme.textPrimary }]}>Working Hours / Shift:</Text>
+                  <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {[
+                      { label: '☀️ Day', value: 'Day (06:00 AM - 06:00 PM)', color: '#FFD60A' },
+                      { label: '🌙 Night', value: 'Night (06:00 PM - 06:00 AM)', color: '#A78BFA' },
+                      { label: '🕒 24 Hours', value: '24 Hours (Day & Night)', color: '#30D158' },
+                    ].map((sh) => {
+                      const active = formWorkingHours === sh.value;
+                      return (
+                        <TouchableOpacity
+                          key={sh.value}
+                          onPress={() => setFormWorkingHours(sh.value)}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 8,
+                            borderWidth: 1,
+                            borderColor: active ? sh.color : activeTheme.cardBorder,
+                            backgroundColor: active ? `${sh.color}22` : activeTheme.tableHeaderBg,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: active ? sh.color : activeTheme.textSecondary }}>
+                            {sh.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                   <TextInput
                     style={[styles.webFormInput, { color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder, backgroundColor: activeTheme.tableHeaderBg }]}
                     value={formWorkingHours}
                     onChangeText={setFormWorkingHours}
-                    placeholder="e.g. 09:00 AM - 07:00 PM"
+                    placeholder="e.g. 24 Hours (Day & Night)"
                     placeholderTextColor={activeTheme.textSecondary}
                   />
                 </View>
