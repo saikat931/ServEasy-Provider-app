@@ -1824,7 +1824,7 @@ function ProviderAppContent() {
     }
     try {
       setActionInProgressId(booking.numericId);
-      const res = await updateProviderBookingStatusApi(booking.numericId, 'accepted', activeProviderId);
+      const res = await updateProviderBookingStatusApi(booking.numericId, 'accepted', activeProviderId, undefined, booking.bookingDomain || 'vehicle');
       if (res.success) {
         setBookings((prev) =>
           prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'accepted' } : b))
@@ -1884,7 +1884,7 @@ function ProviderAppContent() {
             });
             try {
               setActionInProgressId(booking.numericId);
-              const res = await updateProviderBookingStatusApi(booking.numericId, 'rejected', activeProviderId, 'Declined by provider');
+              const res = await updateProviderBookingStatusApi(booking.numericId, 'rejected', activeProviderId, 'Declined by provider', booking.bookingDomain || 'vehicle');
               if (res.success) {
                 const nowIso = new Date().toISOString();
                 if (booking.isBroadcastOffer) {
@@ -1944,7 +1944,7 @@ function ProviderAppContent() {
             });
             try {
               setActionInProgressId(booking.numericId);
-              const res = await updateProviderBookingStatusApi(booking.numericId, 'cancelled', activeProviderId, 'Cancelled by provider');
+              const res = await updateProviderBookingStatusApi(booking.numericId, 'cancelled', activeProviderId, 'Cancelled by provider', booking.bookingDomain || 'vehicle');
               if (res.success) {
                 const nowIso = new Date().toISOString();
                 setBookings((prev) =>
@@ -1986,7 +1986,7 @@ function ProviderAppContent() {
             });
             try {
               setActionInProgressId(booking.numericId);
-              const res = await updateProviderBookingStatusApi(booking.numericId, 'in_progress', activeProviderId);
+              const res = await updateProviderBookingStatusApi(booking.numericId, 'in_progress', activeProviderId, undefined, booking.bookingDomain || 'vehicle');
               if (res.success) {
                 setBookings((prev) =>
                   prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'in_progress' } : b))
@@ -2106,7 +2106,7 @@ function ProviderAppContent() {
             });
             try {
               setActionInProgressId(booking.numericId);
-              const res = await updateProviderBookingStatusApi(booking.numericId, 'completed', activeProviderId);
+              const res = await updateProviderBookingStatusApi(booking.numericId, 'completed', activeProviderId, undefined, booking.bookingDomain || 'vehicle');
               if (res.success) {
                 setBookings((prev) =>
                   prev.map((b) => (b.numericId === booking.numericId ? { ...b, status: 'completed' } : b))
@@ -4299,6 +4299,21 @@ function ProviderAppContent() {
                 {booking.locationType === 'doorstep' ? 'Doorstep' : 'At Shop'}
               </Text>
             </View>
+            {booking.bookingDomain && booking.bookingDomain !== 'vehicle' && (
+              <View
+                style={[
+                  styles.locationTypePillNew,
+                  {
+                    backgroundColor: 'rgba(139, 92, 246, 0.16)',
+                    borderColor: 'rgba(139, 92, 246, 0.35)',
+                  },
+                ]}
+              >
+                <Text style={[styles.locationTypePillTextNew, { color: '#A78BFA' }]}>
+                  {booking.bookingDomain.replace('_', ' ').toUpperCase()}
+                </Text>
+              </View>
+            )}
             {booking.isBroadcastOffer && booking.status === 'pending' && (
               <View
                 style={[

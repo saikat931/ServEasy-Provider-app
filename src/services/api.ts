@@ -36,6 +36,7 @@ export interface ProviderBooking {
   paymentMethod: string;
   paymentStatus: string;
   locationType: 'doorstep' | 'shop';
+  bookingDomain?: string;
   isBroadcast?: boolean;
   isBroadcastOffer?: boolean;
   address: string;
@@ -341,8 +342,9 @@ export async function fetchProviderBookingsApi(providerId: number): Promise<Prov
           ) as ProviderBooking['status'];
 
           return {
-            id: `#${item.booking_number || item.id}`,
+            id: `${item.booking_domain || 'vehicle'}-${item.booking_number || item.id}`,
             numericId: Number(item.id),
+            bookingDomain: item.booking_domain || 'vehicle',
             bookingNumber: item.booking_number || `SN-${item.id}`,
             customerName: item.customer_first_name || 'Verified Customer',
             customerPhone: item.customer_phone || undefined,
@@ -413,7 +415,8 @@ export async function updateProviderBookingStatusApi(
   bookingId: number,
   status: 'accepted' | 'in_progress' | 'completed' | 'rejected' | 'cancelled',
   providerId: number,
-  remarks?: string
+  remarks?: string,
+  bookingDomain: string = 'vehicle'
 ): Promise<{ success: boolean; message: string }> {
   if (!providerId) return { success: false, message: 'Provider ID required' };
   try {
@@ -425,6 +428,7 @@ export async function updateProviderBookingStatusApi(
       body: JSON.stringify({
         action: 'update_status',
         id: bookingId,
+        booking_domain: bookingDomain,
         status: status,
         provider_id: providerId,
         remarks: remarks || `Status updated to ${status} via Provider App`,
