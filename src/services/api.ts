@@ -91,6 +91,7 @@ export interface ProviderServiceItem {
   worksList?: string[];
   serviceMode?: ServiceModeValue;
   vehicleTypes?: string[];
+  tradeVariants?: { trade: string; price?: number }[];
   serviceRangeKm?: number;
   addons?: ServiceAddonItem[];
   primaryImage?: string | null;
@@ -665,6 +666,15 @@ export async function fetchProviderServicesApi(providerId: number): Promise<Prov
                 return undefined;
               }
             })(),
+            tradeVariants: (() => {
+              if (!s.trade_variants_json) return undefined;
+              try {
+                const parsed = typeof s.trade_variants_json === 'string' ? JSON.parse(s.trade_variants_json) : s.trade_variants_json;
+                return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
+              } catch {
+                return undefined;
+              }
+            })(),
             serviceRangeKm: Number(s.service_range_km) || 10,
             addons: parsedAddons,
             primaryImage: rawImg && !rawImg.includes('service-placeholder') ? rawImg : null,
@@ -775,6 +785,7 @@ export async function createProviderServiceApi(
     works_list?: string | string[];
     service_mode?: ServiceModeValue;
     vehicle_types?: string[];
+    trade_variants?: { trade: string; price?: number }[];
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
@@ -798,6 +809,7 @@ export async function createProviderServiceApi(
         works_list: serviceData.works_list || undefined,
         service_mode: serviceData.service_mode || 'offline',
         vehicle_types: serviceData.vehicle_types || undefined,
+        trade_variants: serviceData.trade_variants || undefined,
         service_range_km: serviceData.service_range_km ?? 10,
         addons: serviceData.addons || undefined,
         image_url: serviceData.image_url || undefined,
@@ -829,6 +841,7 @@ export async function updateProviderServiceApi(
     works_list?: string | string[];
     service_mode?: ServiceModeValue;
     vehicle_types?: string[];
+    trade_variants?: { trade: string; price?: number }[];
     service_range_km?: number;
     addons?: ServiceAddonItem[];
     image_url?: string;
@@ -854,6 +867,7 @@ export async function updateProviderServiceApi(
         works_list: serviceData.works_list ?? undefined,
         service_mode: serviceData.service_mode || undefined,
         vehicle_types: serviceData.vehicle_types !== undefined ? serviceData.vehicle_types : undefined,
+        trade_variants: serviceData.trade_variants !== undefined ? serviceData.trade_variants : undefined,
         service_range_km: serviceData.service_range_km ?? undefined,
         addons: serviceData.addons ?? undefined,
         image_url: serviceData.image_url || undefined,

@@ -105,6 +105,7 @@ interface ServiceFormDraft {
   subcategoryId?: number;
   serviceMode: ServiceModeValue;
   vehicleTypes: string[];
+  tradeVariants: { trade: string; price?: string }[];
   rate: string;
   duration: string;
   rangeKm: number;
@@ -112,6 +113,20 @@ interface ServiceFormDraft {
   localImageUri: string;
   existingImageUrl?: string | null;
 }
+
+const HOME_TRADE_OPTIONS = [
+  { key: 'Plumbing', icon: 'pipe-wrench' as const },
+  { key: 'Electrical', icon: 'lightning-bolt' as const },
+  { key: 'Carpentry', icon: 'hammer' as const },
+  { key: 'Wall Fix', icon: 'format-paint' as const },
+  { key: 'General', icon: 'wrench-outline' as const },
+];
+
+const isHomeMaintenanceSelection = (name: string, subName: string, subId?: number): boolean => {
+  if (subId === 9) return true;
+  const combo = `${name || ''} ${subName || ''}`.toLowerCase();
+  return combo.includes('home maintenance') || combo.includes('home-maintenance');
+};
 
 const createEmptyServiceDraft = (): ServiceFormDraft => ({
   name: '',
@@ -121,6 +136,7 @@ const createEmptyServiceDraft = (): ServiceFormDraft => ({
   subcategoryId: undefined,
   serviceMode: 'offline',
   vehicleTypes: [],
+  tradeVariants: [],
   rate: '',
   duration: '60',
   rangeKm: 10,
@@ -3242,13 +3258,29 @@ function ProviderAppContent() {
       addServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
     const isParts = isPartsServiceSelection(cleanName, cleanSub, matchedSubId);
+    const isHomeMaint = isHomeMaintenanceSelection(cleanName, cleanSub, matchedSubId);
     const cleanVehicleTypes = isParts
       ? addServiceDraft.vehicleTypes.filter(Boolean)
+      : [];
+    const cleanTradeVariants = isHomeMaint
+      ? addServiceDraft.tradeVariants
+          .filter((t) => !!t.trade)
+          .map((t) => {
+            const p = parseFloat(String(t.price || ''));
+            return !isNaN(p) && p > 0 ? { trade: t.trade, price: p } : { trade: t.trade };
+          })
       : [];
     if (isParts && cleanVehicleTypes.length === 0) {
       Alert.alert(
         'Vehicle Category Required',
         'Please select at least one vehicle category (Bike, Scooter, Car, SUV, or Luxury Car) for Vehicle Parts.'
+      );
+      return;
+    }
+    if (isHomeMaint && cleanTradeVariants.length === 0) {
+      Alert.alert(
+        'Trade Skill Required',
+        'Please select at least one supported trade (Plumbing, Electrical, Carpentry, Wall Fix, or General) for Home Maintenance.'
       );
       return;
     }
@@ -3288,6 +3320,7 @@ function ProviderAppContent() {
         worksList: worksArr,
         serviceMode: finalMode,
         vehicleTypes: cleanVehicleTypes.length > 0 ? cleanVehicleTypes : undefined,
+        tradeVariants: cleanTradeVariants.length > 0 ? cleanTradeVariants : undefined,
         serviceRangeKm: rangeKm,
         addons: cleanAddons,
         primaryImage: uploadedImageUrl || null,
@@ -3306,6 +3339,7 @@ function ProviderAppContent() {
           works_list: worksArr,
           service_mode: finalMode,
           vehicle_types: cleanVehicleTypes.length > 0 ? cleanVehicleTypes : undefined,
+          trade_variants: cleanTradeVariants.length > 0 ? cleanTradeVariants : undefined,
           service_range_km: rangeKm,
           addons: cleanAddons,
           image_url: uploadedImageUrl,
@@ -3392,6 +3426,9 @@ function ProviderAppContent() {
         matchedSubId
       ),
       vehicleTypes: Array.isArray(service.vehicleTypes) ? [...service.vehicleTypes] : [],
+      tradeVariants: Array.isArray(service.tradeVariants)
+        ? service.tradeVariants.map((t) => ({ trade: t.trade, price: t.price ? String(t.price) : '' }))
+        : [],
       rate: rawRate,
       duration: rawDur || '60',
       rangeKm: Math.max(1, Math.min(200, Math.round(service.serviceRangeKm || 10))),
@@ -3422,13 +3459,29 @@ function ProviderAppContent() {
       editServiceDraft.subcategoryId ??
       subcategoriesList.find((item) => item.name.toLowerCase() === cleanSub.toLowerCase())?.id;
     const isParts = isPartsServiceSelection(cleanName, cleanSub, matchedSubId);
+    const isHomeMaint = isHomeMaintenanceSelection(cleanName, cleanSub, matchedSubId);
     const cleanVehicleTypes = isParts
       ? editServiceDraft.vehicleTypes.filter(Boolean)
+      : [];
+    const cleanTradeVariants = isHomeMaint
+      ? editServiceDraft.tradeVariants
+          .filter((t) => !!t.trade)
+          .map((t) => {
+            const p = parseFloat(String(t.price || ''));
+            return !isNaN(p) && p > 0 ? { trade: t.trade, price: p } : { trade: t.trade };
+          })
       : [];
     if (isParts && cleanVehicleTypes.length === 0) {
       Alert.alert(
         'Vehicle Category Required',
         'Please select at least one vehicle category (Bike, Scooter, Car, SUV, or Luxury Car) for Vehicle Parts.'
+      );
+      return;
+    }
+    if (isHomeMaint && cleanTradeVariants.length === 0) {
+      Alert.alert(
+        'Trade Skill Required',
+        'Please select at least one supported trade for Home Maintenance.'
       );
       return;
     }
@@ -3472,6 +3525,7 @@ function ProviderAppContent() {
           subcategory_name: cleanSub,
           service_mode: finalMode,
           vehicle_types: isParts ? cleanVehicleTypes : undefined,
+          trade_variants: isHomeMaint ? cleanTradeVariants : undefined,
           service_range_km: rangeKm,
           addons: cleanAddons,
           image_url: nextImageUrl,
@@ -3496,6 +3550,7 @@ function ProviderAppContent() {
             worksList: worksArr,
             serviceMode: finalMode,
             vehicleTypes: isParts ? cleanVehicleTypes : s.vehicleTypes,
+            tradeVariants: isHomeMaint ? cleanTradeVariants : s.tradeVariants,
             serviceRangeKm: rangeKm,
             addons: cleanAddons,
             primaryImage: nextImageUrl || null,
@@ -3682,6 +3737,7 @@ function ProviderAppContent() {
   }) => {
     const washLocked = isWashServiceSelection(draft.name, draft.subcategory, draft.subcategoryId);
     const isPartsMode = !washLocked && isPartsServiceSelection(draft.name, draft.subcategory, draft.subcategoryId);
+    const isHomeMaintMode = !washLocked && isHomeMaintenanceSelection(draft.name, draft.subcategory, draft.subcategoryId);
     const activeImagePreview = draft.localImageUri || draft.existingImageUrl || '';
     const clampedRange = Math.max(1, Math.min(200, Math.round(draft.rangeKm || 10)));
     const rangePct = ((clampedRange - 1) / 199) * 100;
@@ -3984,6 +4040,76 @@ function ProviderAppContent() {
                 );
               })}
             </View>
+          </View>
+        )}
+
+        {/* 5c. Supported Home Maintenance Trades */}
+        {isHomeMaintMode && (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={[styles.modalInputLabel, { color: activeTheme.textSecondary, marginBottom: 6 }]}>
+              Supported Trades & Per-Work Rates *
+            </Text>
+            <Text style={{ fontSize: 10, color: activeTheme.textSecondary, marginBottom: 8 }}>
+              Choose only the trades you cover (e.g. Plumbing only, Electrical only, or multiple). Leave rate blank to use your Base Price.
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              {HOME_TRADE_OPTIONS.map((opt) => {
+                const found = draft.tradeVariants.find((t) => t.trade === opt.key);
+                const selected = !!found;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    onPress={() => {
+                      setDraft((prev) => {
+                        const exists = prev.tradeVariants.some((t) => t.trade === opt.key);
+                        const next = exists
+                          ? prev.tradeVariants.filter((t) => t.trade !== opt.key)
+                          : [...prev.tradeVariants, { trade: opt.key, price: '' }];
+                        return { ...prev, tradeVariants: next };
+                      });
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: selected ? '#8B5CF6' : activeTheme.cardBorder,
+                      backgroundColor: selected
+                        ? 'rgba(139, 92, 246, 0.16)'
+                        : theme === 'dark'
+                          ? '#1C1F24'
+                          : '#F8FAFC',
+                    }}
+                  >
+                    <MaterialCommunityIcons name={opt.icon} size={15} color={selected ? '#8B5CF6' : activeTheme.textSecondary} />
+                    <Text style={{ fontSize: 12, fontWeight: selected ? '700' : '600', color: selected ? '#8B5CF6' : activeTheme.textPrimary }}>
+                      {opt.key}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {draft.tradeVariants.map((tv) => (
+              <View key={tv.trade} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <Text style={{ width: 92, fontSize: 12, fontWeight: '700', color: activeTheme.textPrimary }}>{tv.trade}</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  placeholder="Unit rate ₹ (optional)"
+                  placeholderTextColor={activeTheme.textSecondary}
+                  value={tv.price ?? ''}
+                  onChangeText={(txt) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      tradeVariants: prev.tradeVariants.map((x) => (x.trade === tv.trade ? { ...x, price: txt } : x)),
+                    }));
+                  }}
+                  style={[styles.modalInput, { flex: 1, marginBottom: 0, paddingVertical: 6, color: activeTheme.textPrimary, borderColor: activeTheme.cardBorder }]}
+                />
+              </View>
+            ))}
           </View>
         )}
 
