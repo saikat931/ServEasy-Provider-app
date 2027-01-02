@@ -2,7 +2,7 @@
   "expo": {
     "name": "ServEasy Provider",
     "slug": "provider-app",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "com.serveasy.provider",
-      "versionCode": 7,
+      "versionCode": 8,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -78,14 +78,15 @@
       ]
     ],
     "updates": {
-      "url": "https://u.expo.dev/fc1a7de7-01d6-47ae-8bd8-66afc8dfade4",
+      "url": "https://beige-curlew-610555.hostingersite.com/api/ota/manifest.php?app=provider",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 5000,
+      "enabled": true,
       "requestHeaders": {
         "expo-channel-name": "preview"
       }
     },
-    "runtimeVersion": "1.1.0",
+    "runtimeVersion": "1.1.1",
     "extra": {
       "eas": {
         "projectId": "fc1a7de7-01d6-47ae-8bd8-66afc8dfade4"
